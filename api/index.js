@@ -4,7 +4,9 @@ import { get, put } from "@vercel/blob";
 const FILES = {
   games: "x0tnikdev/games.json",
   news: "x0tnikdev/news.json",
-  users: "x0tnikdev/users.json"
+  users: "x0tnikdev/users.json",
+  support: "x0tnikdev/support.json",
+  reviews: "x0tnikdev/reviews.json"
 };
 const ADMIN = {
   nick: process.env.ADMIN_NICK || "X0Tnik",
@@ -69,7 +71,6 @@ async function readFile(key, fallback) {
     const text = await new Response(result.stream).text();
     return JSON.parse(text);
   } catch (err) {
-    // При первом запуске файла ещё нет — он будет создан при первой записи.
     if (err?.status === 404 || /not found|does not exist/i.test(err?.message || "")) return fallback;
     throw err;
   }
@@ -107,6 +108,31 @@ async function requireAdmin(req) {
   if (!user?.admin) return null;
   return user;
 }
+function sanitizeTags(list, max = 10) {
+  if (!Array.isArray(list)) return [];
+  return [...new Set(list.map(t => String(t || "").trim().slice(0, 32)).filter(Boolean))].slice(0, max);
+}
+function sanitizeShots(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .map(s => String(s || ""))
+    .filter(s => /^(data:image\/(jpeg|jpg|png|webp);base64,|https?:\/\/)/i.test(s) && s.length <= 900_000)
+    .slice(0, 4);
+}
+function sanitizeTicketForPlayer(t) {
+  const { guestToken, ...rest } = t;
+  return rest;
+}
+function ownsTicket(ticket, sessionUser, guestToken) {
+  if (sessionUser?.admin) return true;
+  if (sessionUser) {
+    if (ticket.userId && ticket.userId === sessionUser.id) return true;
+    if (ticket.userEmail && sessionUser.email && ticket.userEmail.toLowerCase() === sessionUser.email.toLowerCase()) return true;
+    if (ticket.nick && sessionUser.nick && ticket.nick.toLowerCase() === sessionUser.nick.toLowerCase()) return true;
+  }
+  if (guestToken && ticket.guestToken && guestToken === ticket.guestToken) return true;
+  return false;
+}
 
 export default async function handler(req, res) {
   try {
@@ -118,10 +144,30 @@ export default async function handler(req, res) {
     if (req.method === "GET") {
       const action = req.query?.action;
       if (action === "data") {
-        const [games, news] = await Promise.all([
-          readFile(FILES.games, []), readFile(FILES.news, [])
+        const [games, news, reviews] = await Promise.all([
+          readFile(FILES.games, []),
+          readFile(FILES.news, []),
+          readFile(FILES.reviews, [])
         ]);
-        return json(res, 200, { games, news });
+        return json(res, 200, { games, news, reviews });
+      }
+      if (action === "support") {
+        const sessionUser = readSession(req);
+        const tickets = await readFile(FILES.support, []);
+        if (sessionUser?.admin) {
+          return json(res, 200, { support: tickets.map(sanitizeTicketForPlayer) });
+        }
+        const idsRaw = String(req.query?.ids || "");
+        const guestIds = new Set(idsRaw.split(",").map(s => s.trim()).filter(Boolean).slice(0, 50));
+        const mine = tickets.filter(t => {
+          if (sessionUser) {
+            if (t.userId && t.userId === sessionUser.id) return true;
+            if (t.userEmail && sessionUser.email && t.userEmail.toLowerCase() === sessionUser.email.toLowerCase()) return true;
+            if (t.nick && sessionUser.nick && t.nick.toLowerCase() === sessionUser.nick.toLowerCase()) return true;
+          }
+          return guestIds.has(t.id);
+        });
+        return json(res, 200, { support: mine.map(sanitizeTicketForPlayer) });
       }
       if (action === "me") {
         const user = readSession(req);
@@ -180,6 +226,102 @@ export default async function handler(req, res) {
       return json(res, 200, { user: publicUser(user) });
     }
 
+    // ---------- Действия игроков (поддержка и 1-разовые отзывы) ----------
+    if (action === "createSupport") {
+      const sessionUser = readSession(req);
+      const nick = String(sessionUser?.nick || data.nick || "").trim().slice(0, 24);
+      const title = String(data.title || "").trim().slice(0, 120);
+      const desc = String(data.desc || "").trim().slice(0, 3000);
+      if (nick.length < 2) return json(res, 400, { error: "Укажи ник (минимум 2 символа)." });
+      if (!title) return json(res, 400, { error: "Укажи заголовок обращения." });
+      if (!desc) return json(res, 400, { error: "Опиши проблему или баг." });
+
+      const tags = sanitizeTags(data.tags);
+      const screenshots = sanitizeShots(data.screenshots);
+      const guestToken = String(data.guestToken || crypto.randomBytes(12).toString("hex")).slice(0, 64);
+
+      const ticket = {
+        id: "t" + crypto.randomBytes(6).toString("hex"),
+        nick,
+        userId: sessionUser?.id || "",
+        userEmail: sessionUser?.email || "",
+        guestToken,
+        title,
+        tags: tags.length ? tags : ["Поддержка"],
+        desc,
+        screenshots,
+        status: "pending",
+        adminReply: "",
+        adminReplyAt: "",
+        createdAt: new Date().toISOString(),
+        closedAt: ""
+      };
+      const tickets = await readFile(FILES.support, []);
+      tickets.unshift(ticket);
+      if (tickets.length > 500) tickets.length = 500;
+      await writeFile(FILES.support, tickets);
+      return json(res, 201, { ok: true, ticket: sanitizeTicketForPlayer(ticket) });
+    }
+
+    if (action === "closeSupport") {
+      const sessionUser = readSession(req);
+      const id = String(data.id || "").trim();
+      const guestToken = String(data.guestToken || "").trim();
+      const tickets = await readFile(FILES.support, []);
+      const ticket = tickets.find(t => t.id === id);
+      if (!ticket) return json(res, 404, { error: "Обращение не найдено." });
+      if (!ownsTicket(ticket, sessionUser, guestToken)) return json(res, 403, { error: "Нет доступа к этому обращению." });
+      ticket.status = "closed";
+      ticket.closedAt = new Date().toISOString();
+      await writeFile(FILES.support, tickets);
+      return json(res, 200, { ok: true, ticket: sanitizeTicketForPlayer(ticket) });
+    }
+
+    if (action === "addReview") {
+      const sessionUser = readSession(req);
+      const nick = String(sessionUser?.nick || data.nick || "").trim().slice(0, 24);
+      const text = String(data.text || "").trim().slice(0, 800);
+      const sourceKey = String(data.sourceKey || "").trim().slice(0, 80);
+      const sourceLabel = String(data.sourceLabel || "").trim().slice(0, 120);
+      const rating = Math.max(1, Math.min(5, Math.round(Number(data.rating) || 5)));
+      const clientLockId = String(data.clientLockId || "").trim().slice(0, 64);
+      if (nick.length < 2) return json(res, 400, { error: "Укажи ник (минимум 2 символа)." });
+      if (text.length < 4) return json(res, 400, { error: "Напиши текст отзыва (минимум 4 символа)." });
+      if (!/^(game|ticket):[a-zA-Z0-9_-]{1,64}$/.test(sourceKey)) return json(res, 400, { error: "Некорректный источник отзыва." });
+
+      const reviews = await readFile(FILES.reviews, []);
+      const duplicate = reviews.some(r => {
+        if (r.sourceKey !== sourceKey) return false;
+        if (sessionUser?.id && r.userId && r.userId === sessionUser.id) return true;
+        if (sessionUser?.email && r.userEmail && r.userEmail.toLowerCase() === sessionUser.email.toLowerCase()) return true;
+        if (clientLockId && r.clientLockId && r.clientLockId === clientLockId) return true;
+        return false;
+      });
+      if (duplicate) return json(res, 409, { error: "Ты уже оставил отзыв для этого действия (доступно 1 раз)." });
+
+      const now = new Date();
+      const review = {
+        id: "r" + crypto.randomBytes(6).toString("hex"),
+        nick,
+        userId: sessionUser?.id || "",
+        userEmail: sessionUser?.email || "",
+        clientLockId,
+        rating,
+        tags: sanitizeTags(data.tags),
+        text,
+        sourceKey,
+        sourceLabel,
+        date: now.toISOString().slice(0, 10),
+        createdAt: now.toISOString()
+      };
+      reviews.unshift(review);
+      if (reviews.length > 500) reviews.length = 500;
+      await writeFile(FILES.reviews, reviews);
+      const { userId, userEmail, clientLockId: _c, ...publicReview } = review;
+      return json(res, 201, { ok: true, review: publicReview });
+    }
+
+    // ---------- Действия только для администратора ----------
     const admin = await requireAdmin(req);
     if (!admin) return json(res, 403, { error: "Только администратор может изменять публикации. Войди в админ-аккаунт." });
 
@@ -192,6 +334,38 @@ export default async function handler(req, res) {
       if (!Array.isArray(data.news) || data.news.length > 1000) return json(res, 400, { error: "Некорректный список новостей." });
       await writeFile(FILES.news, data.news);
       return json(res, 200, { ok: true });
+    }
+    if (action === "adminSupport") {
+      const id = String(data.id || "").trim();
+      const op = String(data.op || "").trim();
+      const replyText = String(data.reply || "").trim().slice(0, 2000);
+      let tickets = await readFile(FILES.support, []);
+      const ticket = tickets.find(t => t.id === id);
+      if (!ticket) return json(res, 404, { error: "Обращение не найдено." });
+      if (op === "delete") {
+        tickets = tickets.filter(t => t.id !== id);
+      } else if (op === "accept") {
+        ticket.status = "accepted";
+        if (replyText) { ticket.adminReply = replyText; ticket.adminReplyAt = new Date().toISOString(); }
+      } else if (op === "reject") {
+        ticket.status = "rejected";
+        if (replyText) { ticket.adminReply = replyText; ticket.adminReplyAt = new Date().toISOString(); }
+      } else if (op === "reply") {
+        if (!replyText) return json(res, 400, { error: "Введи текст ответа." });
+        ticket.adminReply = replyText;
+        ticket.adminReplyAt = new Date().toISOString();
+      } else {
+        return json(res, 400, { error: "Неизвестная операция." });
+      }
+      await writeFile(FILES.support, tickets);
+      return json(res, 200, { ok: true, support: tickets.map(sanitizeTicketForPlayer) });
+    }
+    if (action === "deleteReview") {
+      const id = String(data.id || "").trim();
+      const reviews = await readFile(FILES.reviews, []);
+      const filtered = reviews.filter(r => r.id !== id);
+      await writeFile(FILES.reviews, filtered);
+      return json(res, 200, { ok: true, reviews: filtered });
     }
     return json(res, 404, { error: "Неизвестное действие." });
   } catch (err) {

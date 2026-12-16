@@ -469,4 +469,3 @@ try{
  function animate(){requestAnimationFrame(animate);orb.rotation.y+=.00045;orb.rotation.x+=.0002;renderer.render(scene,camera)}animate();
  addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 }catch(error){console.info('Decorative WebGL background is unavailable.');}
-```[cite: 7]

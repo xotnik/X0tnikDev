@@ -11,7 +11,8 @@ export default async function handler(req, res) {
 
   try {
     const body = parseJsonBody(req);
-    const nick = String(body.nick || "").trim();
+    const rawNick = body.nick ?? body.username ?? body.name ?? "";
+    const nick = String(rawNick).trim();
     const email = String(body.email || "").trim().toLowerCase();
     const password = String(body.password || "");
 

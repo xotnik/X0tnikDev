@@ -1,6 +1,5 @@
 import { getPool, makeSalt, hashPassword, signToken, parseJsonBody } from "../_auth.js";
 
-const NICK_RE = /^[\p{L}\p{N}_.\-]{2,24}$/u;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default async function handler(req, res) {
@@ -14,8 +13,8 @@ export default async function handler(req, res) {
     const email = String(body.email || "").trim().toLowerCase();
     const password = String(body.password || "");
 
-    if (!NICK_RE.test(nick)) {
-      return res.status(400).json({ error: "Ник: 2–24 символа, только буквы, цифры, _ . -" });
+    if (nick.length < 2 || nick.length > 24) {
+      return res.status(400).json({ error: "Ник должен быть от 2 до 24 символов." });
     }
     if (!EMAIL_RE.test(email)) {
       return res.status(400).json({ error: "Введи правильную почту." });

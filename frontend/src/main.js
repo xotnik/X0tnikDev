@@ -14,6 +14,33 @@ function btn(label,cls='ghost',attrs=''){return `<button class="btn ${cls}" ${at
 function heading(k,title,desc,action=''){return `<div class="page-head"><div><div class="eyebrow">${k}</div><h1>${title}</h1><p>${desc}</p></div>${action}</div>`}
 function stopPoll(){if(poll){clearInterval(poll);poll=null}}
 const asList=v=>Array.isArray(v)?v:(Array.isArray(v?.items)?v.items:(Array.isArray(v?.servers)?v.servers:(Array.isArray(v?.data)?v.data:[])));
+const normalizeMe=raw=>{
+ const u=(raw&&typeof raw==='object')?raw:{};
+ const rank=(u.rank&&typeof u.rank==='object')?u.rank:{name:'Новичок',discount_percent:0,cashback_percent:0};
+ return {
+  ...u,
+  username:u.username||u.email||'Пользователь',
+  email:u.email||'',
+  balance:Number(u.balance??0)||0,
+  is_admin:Boolean(u.is_admin),
+  rank:{
+   name:rank.name||'Новичок',
+   discount_percent:Number(rank.discount_percent??0)||0,
+   cashback_percent:Number(rank.cashback_percent??0)||0
+  }
+ };
+};
+async function refreshMe(){
+ try{
+  const fresh=await api('/api/me');
+  if(fresh&&typeof fresh==='object'){
+   me=normalizeMe({...me,...fresh});
+  }
+ }catch{
+  me=normalizeMe(me||{});
+ }
+ return me;
+}
 
 const DEFAULT_PLANS=[
  {id:'free',name:'Free',description:'Стартовый тариф для теста панели и небольшого мира.',price:0,ram:2,cpu:1,disk:10,memory_type:'DDR4',disk_type:'NVMe',network:'Локальный узел',extra_ports:0,backups:1,databases:1,ddos_label:'Локальный режим',ddos_informational:false},
@@ -178,22 +205,30 @@ function authView(mode='login'){
  stopPoll();
  app.innerHTML=`<div class="auth-wrap"><div class="auth-card"><div class="brand"><span class="logo"><img src="/gamehost-mark.svg" alt="GameHost"></span> gamehost<span style="color:#62dfc0">.</span></div><div class="eyebrow">GAME SERVER HOSTING</div><h1>${mode==='login'?'С возвращением':'Создать аккаунт'}</h1><p class="muted">Личный кабинет игрового хостинга</p><form id="authForm">${mode==='register'?'<label>Имя пользователя<input name="username" required minlength="2" maxlength="32" placeholder="Ваш ник"></label>':''}<label>Email<input name="email" type="email" required placeholder="you@example.com"></label><label>Пароль<input name="password" type="password" required minlength="8" placeholder="Минимум 8 символов"></label><button class="btn primary wide" type="submit">${mode==='login'?'ВОЙТИ':'ЗАРЕГИСТРИРОВАТЬСЯ'}</button></form><p class="auth-switch"><a href="#" id="authHome">← Главная сайта</a></p><p class="auth-switch">${mode==='login'?'Нет аккаунта?':'Уже есть аккаунт?'} <a href="#" id="switchAuth">${mode==='login'?'Регистрация':'Войти'}</a></p>${import.meta.env.DEV?'<p class="notice">Локальная демо-версия. Данные тестового администратора указаны в README.</p>':''}</div></div>`;
  $('#switchAuth').onclick=e=>{e.preventDefault();authView(mode==='login'?'register':'login')};$('#authHome').onclick=e=>{e.preventDefault();landingView()};
- $('#authForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),body=Object.fromEntries(f.entries());try{const d=await api('/api/auth/'+(mode==='login'?'login':'register'),{method:'POST',body:JSON.stringify(body)});token=d.token;localStorage.setItem('gh_token',token);me=d.user;await shell();if(pendingPromoCode){const code=pendingPromoCode;pendingPromoCode='';try{const reward=await api('/api/promos/redeem',{method:'POST',body:JSON.stringify({code})});me=await api('/api/me');toast(reward.message)}catch(rewardError){toast(rewardError.message)}}if(pendingPlanId)await navigate('order')}catch(err){toast(err.message)}};
+ $('#authForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),body=Object.fromEntries(f.entries());try{const d=await api('/api/auth/'+(mode==='login'?'login':'register'),{method:'POST',body:JSON.stringify(body)});token=d.token||'';if(token)localStorage.setItem('gh_token',token);me=normalizeMe(d.user||{username:body.username||body.email?.split('@')?.[0]||'Пользователь',email:body.email||''});await shell();if(pendingPromoCode){const code=pendingPromoCode;pendingPromoCode='';try{const reward=await api('/api/promos/redeem',{method:'POST',body:JSON.stringify({code})});await refreshMe();toast(reward.message)}catch(rewardError){toast(rewardError.message)}}if(pendingPlanId)await navigate('order')}catch(err){toast(err.message)}};
 }
 function logout(call=true){stopPoll();if(call)api('/api/auth/logout',{method:'POST'}).catch(()=>{});token='';me=null;localStorage.removeItem('gh_token');authView()}
 async function shell(){
- me=await api('/api/me');try{servers=asList(await api('/api/servers'))}catch{servers=[]}
+ try{
+  const freshMe=await api('/api/me');
+  me=normalizeMe({...me,...freshMe});
+ }catch(e){
+  if(!me)me=normalizeMe({});
+ }
+ try{servers=asList(await api('/api/servers'))}catch{servers=[]}
  app.innerHTML=`<div class="layout"><aside class="sidebar"><div class="brand"><span class="logo"><img src="/gamehost-mark.svg" alt="GameHost"></span><span>gamehost<span style="color:#62dfc0">.</span></span></div><div class="side-caption">ЛИЧНЫЙ КАБИНЕТ</div><nav id="nav">
- <button class="nav" data-page="public">⌂ <span>Главная сайта</span></button>
- <button class="nav active" data-page="home">◫ <span>Обзор аккаунта</span></button>
- <button class="nav" data-page="services">▣ <span>Мои серверы</span></button>
- <button class="nav" data-page="order">＋ <span>Заказать сервер</span></button>
- <button class="nav" data-page="billing">₽ <span>Биллинг</span></button>
- <button class="nav" data-page="loyalty">◇ <span>Ранги и бонусы</span></button>
- <button class="nav" data-page="support">✉ <span>Поддержка</span></button>
- ${me.is_admin?'<button class="nav" data-page="admin">⚙ <span>Админ-панель</span></button>':''}
- </nav><div class="sidebar-bottom"><div class="avatar"><img src="/gamehost-mark.svg" alt="GameHost"></div><div class="grow"><b>${esc(me.username)}</b><small>${esc(me.email)}</small></div><button class="tiny-btn" id="logout">Выйти</button></div></aside><main class="main"><header class="topbar"><div><div class="eyebrow">GAMEHOST CONTROL CENTER</div><div class="top-title" id="pageTitle">Главная</div></div><div class="local-pill"><span class="dot"></span> GAMEHOST PANEL</div></header><div id="content"></div></main></div>`;
- $('#logout').onclick=()=>logout();$('#nav').querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>navigate(b.dataset.page));await navigate(location.hash==='#billing'?'billing':'home');
+ <button type="button" class="nav" data-page="public">⌂ <span>Главная сайта</span></button>
+ <button type="button" class="nav active" data-page="home">◫ <span>Обзор аккаунта</span></button>
+ <button type="button" class="nav" data-page="services">▣ <span>Мои серверы</span></button>
+ <button type="button" class="nav" data-page="order">＋ <span>Заказать сервер</span></button>
+ <button type="button" class="nav" data-page="billing">₽ <span>Биллинг</span></button>
+ <button type="button" class="nav" data-page="loyalty">◇ <span>Ранги и бонусы</span></button>
+ <button type="button" class="nav" data-page="support">✉ <span>Поддержка</span></button>
+ ${me.is_admin?'<button type="button" class="nav" data-page="admin">⚙ <span>Админ-панель</span></button>':''}
+ </nav><div class="sidebar-bottom"><div class="avatar"><img src="/gamehost-mark.svg" alt="GameHost"></div><div class="grow"><b>${esc(me.username)}</b><small>${esc(me.email)}</small></div><button type="button" class="tiny-btn" id="logout">Выйти</button></div></aside><main class="main"><header class="topbar"><div><div class="eyebrow">GAMEHOST CONTROL CENTER</div><div class="top-title" id="pageTitle">Главная</div></div><div class="local-pill"><span class="dot"></span> GAMEHOST PANEL</div></header><div id="content"></div></main></div>`;
+ $('#logout').onclick=()=>logout();
+ $('#nav').querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>navigate(b.dataset.page));
+ await navigate(location.hash==='#billing'?'billing':'home');
 }
 function setPage(title,html){$('#pageTitle').textContent=title;$('#content').innerHTML=html}
 async function navigate(p){stopPoll();currentPage=p;if(p==='public'){await landingView();return}$('#nav')?.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===p));try{
@@ -489,7 +524,7 @@ async function backupPanel(id){const d=await api(`/api/servers/${id}/backups`);c
 }
 async function settingsPanel(id,s){const cfg=await api(`/api/servers/${id}/settings`);$('#serverContent').innerHTML=`<div class="columns"><section class="card"><h2>Общие настройки</h2><form id="settingsForm" class="server-settings-form"><label>Название сервера<input name="name" required minlength="2" maxlength="32" value="${esc(cfg.name)}"></label><button class="btn primary">Сохранить название</button></form><p class="notice">Название сервера сохраняется в панели и применяется ко всем разделам.</p></section><section class="card"><h2>Информация об услуге</h2>${metric('ТАРИФ',esc(s.plan_name),'')}${metric('АВТОПРОДЛЕНИЕ',s.auto_renew?'Включено':'Выключено','Автоматическое списание в local demo не включено')}<div class="file-row">Поддомен <span class="push muted">DNS не подключён</span></div><div class="file-row">Firewall <span class="push muted">Не управляется локальной панелью</span></div><div class="file-row">DDoS-защита <span class="push muted">Нужен внешний узел</span></div></section></div>`;$('#settingsForm').onsubmit=async e=>{e.preventDefault();try{await api(`/api/servers/${id}/settings`,{method:'PATCH',body:JSON.stringify(Object.fromEntries(new FormData(e.currentTarget)))});toast('Настройки сохранены');serverPanel(id,'settings')}catch(e){toast(e.message)}}}
 async function billing(){
- me=await api('/api/me');
+ await refreshMe();
  const [rawTxs,rawInv,rawReq]=await Promise.all([api('/api/billing/transactions').catch(()=>[]),api('/api/billing/invoices').catch(()=>[]),api('/api/billing/topup-requests').catch(()=>[])]);const txs=asList(rawTxs),inv=asList(rawInv),requests=asList(rawReq);
  const statusLabel={pending:'ОЖИДАЕТ ОПЛАТЫ',paid:'ОПЛАЧЕНО',rejected:'ОТКЛОНЕНО'};
  setPage('Биллинг',`${heading('ФИНАНСЫ','Биллинг','Пополнение баланса банковской картой, заявки и история операций.')}<section class="billing-hero"><div class="billing-balance-copy"><div class="eyebrow">ВАШ БАЛАНС GAMEHOST</div><div class="billing-balance-value">${money(me.balance)}</div><p>Средства зачисляются только после подтверждения фактической оплаты администратором.</p></div><div class="billing-balance-art"><span>GH</span><i></i><b>SECURE PAYMENTS</b></div></section>

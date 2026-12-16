@@ -10,7 +10,7 @@ const money=n=>new Intl.NumberFormat('ru-RU').format(n)+' ₽';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const arr=v=>Array.isArray(v)?v:(Array.isArray(v?.items)?v.items:(Array.isArray(v?.plans)?v.plans:[]));
 function toast(msg){const e=document.createElement('div');e.className='toast';e.textContent=msg;document.body.append(e);setTimeout(()=>e.remove(),3500)}
-async function api(url,opts={}){const headers={...(opts.headers||{})};if(token)headers.Authorization='Bearer '+token;if(!(opts.body instanceof FormData)&&opts.body!==undefined)headers['Content-Type']='application/json';const r=await fetch(apiUrl(url),{...opts,headers});let d;try{d=await r.json()}catch{d={}}if(!r.ok){if(r.status===401&&token){logout(false)}throw Error(d.detail||'Ошибка запроса')}return d}
+async function api(url,opts={}){const headers={...(opts.headers||{})};if(token)headers.Authorization='Bearer '+token;if(!(opts.body instanceof FormData)&&opts.body!==undefined)headers['Content-Type']='application/json';const r=await fetch(apiUrl(url),{...opts,headers});let d;try{d=await r.json()}catch{d={}}if(!r.ok){if(r.status===401&&token){logout(false)}throw Error(d.detail||d.error||`HTTP ${r.status}: запрос не выполнен`)}return d}
 function btn(label,cls='ghost',attrs=''){return `<button class="btn ${cls}" ${attrs}>${label}</button>`}
 function heading(k,title,desc,action=''){return `<div class="page-head"><div><div class="eyebrow">${k}</div><h1>${title}</h1><p>${desc}</p></div>${action}</div>`}
 function stopPoll(){if(poll){clearInterval(poll);poll=null}}

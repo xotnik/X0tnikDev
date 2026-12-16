@@ -18,13 +18,29 @@ const asList=v=>Array.isArray(v)?v:(Array.isArray(v?.items)?v.items:(Array.isArr
 const DEFAULT_PLANS=[
  {id:'free',name:'Free',description:'Стартовый тариф для теста панели и небольшого мира.',price:0,ram:2,cpu:1,disk:10,memory_type:'DDR4',disk_type:'NVMe',network:'Локальный узел',extra_ports:0,backups:1,databases:1,ddos_label:'Локальный режим',ddos_informational:false},
  {id:'start',name:'Start',description:'Базовый тариф для игры с друзьями и плагинами.',price:199,ram:4,cpu:2,disk:20,memory_type:'DDR4',disk_type:'NVMe',network:'Локальный узел',extra_ports:1,backups:3,databases:2,ddos_label:'Локальный режим',ddos_informational:false},
- {id:'pro',name:'Pro',description:'Больше памяти и ресурсов для сборок и онлайна.',price:499,ram:8,cpu:4,disk:40,memory_type:'DDR4',disk_type:'NVMe',network:'Локальный узел',extra_ports:2,backups:5,databases:4,ddos_label:'Локальный режим',ddos_informational:false}
+ {id:'pro',name:'Pro',description:'Оптимальный тариф на 6 GB RAM для сборок и стабильного онлайна.',price:399,ram:6,cpu:3,disk:30,memory_type:'DDR4',disk_type:'NVMe',network:'Локальный узел',extra_ports:2,backups:4,databases:3,ddos_label:'Локальный режим',ddos_informational:false},
+ {id:'plus',name:'Plus',description:'Усиленный тариф для крупных миров и связок плагинов.',price:649,ram:10,cpu:4,disk:50,memory_type:'DDR4',disk_type:'NVMe',network:'Локальный узел',extra_ports:3,backups:6,databases:5,ddos_label:'Локальный режим',ddos_informational:false},
+ {id:'ultra',name:'Ultra',description:'Высокая производительность для нагруженных проектов и модов.',price:999,ram:16,cpu:6,disk:80,memory_type:'DDR4',disk_type:'NVMe',network:'Локальный узел',extra_ports:5,backups:10,databases:8,ddos_label:'Локальный режим',ddos_informational:false},
+ {id:'max',name:'Max',description:'Максимальный тариф для масштабных серверов и тяжёлых сборок.',price:1499,ram:24,cpu:8,disk:120,memory_type:'DDR4',disk_type:'NVMe',network:'Локальный узел',extra_ports:8,backups:15,databases:12,ddos_label:'Локальный режим',ddos_informational:false}
 ];
+function ensureDefaultPlans(list){
+ const arr=Array.isArray(list)?list.filter(Boolean):[];
+ if(!arr.length)return DEFAULT_PLANS;
+ const byId=new Map(arr.map(x=>[String(x.id),x]));
+ const proItem=byId.get('pro');
+ if(proItem&&Number(proItem.ram)>6){
+  byId.set('pro',{...proItem,ram:6,price:Math.min(Number(proItem.price||399),399),description:'Оптимальный тариф на 6 GB RAM для сборок и стабильного онлайна.'});
+ }
+ for(const def of DEFAULT_PLANS){
+  if(!byId.has(def.id))byId.set(def.id,def);
+ }
+ return Array.from(byId.values());
+}
 function normalizePlans(raw){
- if(Array.isArray(raw))return raw.length?raw:DEFAULT_PLANS;
- if(Array.isArray(raw?.items))return raw.items.length?raw.items:DEFAULT_PLANS;
- if(Array.isArray(raw?.plans))return raw.plans.length?raw.plans:DEFAULT_PLANS;
- if(Array.isArray(raw?.data))return raw.data.length?raw.data:DEFAULT_PLANS;
+ if(Array.isArray(raw))return ensureDefaultPlans(raw);
+ if(Array.isArray(raw?.items))return ensureDefaultPlans(raw.items);
+ if(Array.isArray(raw?.plans))return ensureDefaultPlans(raw.plans);
+ if(Array.isArray(raw?.data))return ensureDefaultPlans(raw.data);
  return DEFAULT_PLANS;
 }
 async function getPlans(){
@@ -64,7 +80,7 @@ async function landingView(){
    <h3>${esc(x.name)}</h3><p>${esc(x.description)}</p>
    ${planPriceMarkup(x)}
    ${planFactsMarkup(x)}
-   <button class="btn ${x.id==='free'?'primary':(i===6?'primary':'ghost')} wide" data-public-plan="${esc(x.id)}">${x.id==='free'?'Получить бесплатно':'Выбрать тариф'} <span>↗</span></button>
+   <button type="button" class="btn ${x.id==='free'?'primary':(i===6?'primary':'ghost')} wide" data-public-plan="${esc(x.id)}">${x.id==='free'?'Получить бесплатно':'Выбрать тариф'} <span>↗</span></button>
  </article>`).join('');
  app.innerHTML=`<div class="public-site">
   <header class="public-nav">
@@ -143,7 +159,14 @@ async function landingView(){
  $('#publicLogin').onclick=backToPanel;$('#heroPanel').onclick=backToPanel;$('#publicStart').onclick=()=>token?shell():authView('register');
  const choose=()=>{if(token){shell().then(()=>navigate('order')).catch(e=>connectionError(e.message))}else authView('register')};
  $('#heroChoose').onclick=choose;$('#panelCta').onclick=backToPanel;$('#finalCta').onclick=()=>token?shell():authView('register');
- document.querySelectorAll('[data-public-plan]').forEach(b=>b.onclick=()=>{pendingPlanId=b.dataset.publicPlan;if(token){shell().then(()=>navigate('order')).catch(e=>connectionError(e.message))}else authView('register')});
+ app?.addEventListener('click',e=>{
+  const b=e.target.closest('[data-public-plan]');
+  if(!b)return;
+  e.preventDefault();
+  pendingPlanId=b.dataset.publicPlan;
+  if(token){shell().then(()=>navigate('order')).catch(err=>connectionError(err.message))}
+  else authView('register');
+ });
  $('#footerPanel').onclick=e=>{e.preventDefault();backToPanel()};$('#footerSupport').onclick=e=>{e.preventDefault();token?shell().then(()=>navigate('support')):authView('register')};
  $('#publicPromoForm').onsubmit=async e=>{e.preventDefault();const code=new FormData(e.currentTarget).get('code').trim().toUpperCase();if(!code)return;if(!token){pendingPromoCode=code;authView('login');toast('Войди или зарегистрируйся — код сохранится.');return}try{const d=await api('/api/promos/redeem',{method:'POST',body:JSON.stringify({code})});me=await api('/api/me');toast(d.message);e.currentTarget.reset()}catch(err){toast(err.message)}};
  $('#mobileMenu').onclick=()=>$('.public-nav').classList.toggle('menu-open');
@@ -195,9 +218,19 @@ async function services(){try{servers=asList(await api('/api/servers'))}catch{se
  $('#buy').onclick=()=>navigate('order');document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>serverPanel(b.dataset.open));}
 async function orderPage(){
  const plans=await getPlans();
- setPage('Заказать сервер',`${heading('КАТАЛОГ УСЛУГ','Выберите тариф','Сравните ресурсы и ограничения каждого тарифа. Для Free стоимость заказа — 0 ₽.')}<div class="order-grid">${plans.map((p,i)=>`<div class="card plan-card tariff-card ${p.id==='free'?'is-free':''}"><div class="eyebrow">${p.id==='free'?'БЕСПЛАТНЫЙ ТАРИФ':`${p.ram} GB RAM`}</div><h2>${esc(p.name)}</h2><p>${esc(p.description)}</p>${planPriceMarkup(p)}${planFactsMarkup(p)}<button class="btn primary wide" data-plan="${esc(p.id)}">${p.id==='free'?'ПОЛУЧИТЬ FREE':'ВЫБРАТЬ ТАРИФ'}</button></div>`).join('')}</div>`);
- document.querySelectorAll('[data-plan]').forEach(b=>b.onclick=()=>orderForm(plans.find(p=>p.id===b.dataset.plan)));
- if(pendingPlanId){const plan=plans.find(p=>p.id===pendingPlanId);pendingPlanId=null;if(plan)orderForm(plan)}
+ setPage('Заказать сервер',`${heading('КАТАЛОГ УСЛУГ','Выберите тариф','Сравните ресурсы и ограничения каждого тарифа. Для Free стоимость заказа — 0 ₽.')}<div class="order-grid">${plans.map((p,i)=>`<div class="card plan-card tariff-card ${p.id==='free'?'is-free':''}"><div class="eyebrow">${p.id==='free'?'БЕСПЛАТНЫЙ ТАРИФ':`${p.ram} GB RAM`}</div><h2>${esc(p.name)}</h2><p>${esc(p.description)}</p>${planPriceMarkup(p)}${planFactsMarkup(p)}<button type="button" class="btn primary wide" data-plan="${esc(p.id)}">${p.id==='free'?'ПОЛУЧИТЬ FREE':'ВЫБРАТЬ ТАРИФ'}</button></div>`).join('')}</div>`);
+ const resolvePlan=planId=>{
+  const found=plans.find(p=>String(p.id)===String(planId))||DEFAULT_PLANS.find(p=>String(p.id)===String(planId));
+  if(found)return found;
+  return {id:String(planId||'start'),name:String(planId||'Тариф'),description:'Тариф сервера Minecraft.',price:199,ram:4,cpu:2,disk:20,memory_type:'DDR4',disk_type:'NVMe',network:'Локальный узел',extra_ports:1,backups:3,databases:2,ddos_label:'Локальный режим',ddos_informational:false};
+ };
+ $('#content')?.addEventListener('click',e=>{
+  const btnEl=e.target.closest('[data-plan]');
+  if(!btnEl)return;
+  e.preventDefault();
+  orderForm(resolvePlan(btnEl.dataset.plan));
+ });
+ if(pendingPlanId){const planId=pendingPlanId;pendingPlanId=null;orderForm(resolvePlan(planId))}
 }
 async function orderForm(plan){
  const c=$('#content');

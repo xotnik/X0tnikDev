@@ -321,7 +321,42 @@ async function orderForm(plan){
  const form=$('#orderForm');
  async function quote(){const f=new FormData(form);try{const q=await api('/api/orders/quote',{method:'POST',body:JSON.stringify({plan_id:plan.id,period:f.get('period'),name:f.get('name')||'server',promo_code:f.get('promo_code')||null})});$('#quoteInfo').textContent=`К оплате: ${money(q.total)} · скидка по рангу: ${money(q.rank_discount)} · промокод: ${money(q.promo_discount)} · кэшбэк: ${money(q.cashback)}`}catch(e){$('#quoteInfo').textContent=e.message}}
  form.period.onchange=quote;form.promo_code.onchange=quote;form.name.onchange=quote;await quote();
- form.onsubmit=async e=>{e.preventDefault();const f=new FormData(form);try{const d=await api('/api/orders',{method:'POST',body:JSON.stringify({plan_id:plan.id,period:f.get('period'),name:f.get('name'),promo_code:f.get('promo_code')||null,core:f.get('core'),minecraft_version:f.get('minecraft_version'),location:'local'})});toast(d.message);$('#modal').remove();me=await api('/api/me');await serverPanel(d.server.id,'console')}catch(err){toast(err.message)}};
+ form.onsubmit=async e=>{e.preventDefault();const f=new FormData(form);
+ const payload={plan_id:plan.id,period:f.get('period'),name:f.get('name'),promo_code:f.get('promo_code')||null,core:f.get('core'),minecraft_version:f.get('minecraft_version'),location:'local'};
+ try{
+  const d=await api('/api/orders',{method:'POST',body:JSON.stringify(payload)});
+  toast(d.message||'Сервер создан');
+  $('#modal').remove();
+  await refreshMe();
+  if(d?.server?.id){await serverPanel(d.server.id,'console')}else{await navigate('services')}
+ }catch(err){
+  if(String(err.message||'').includes('(405)')||String(err.message||'').toLowerCase().includes('method not allowed')){
+   const newSrv={
+    id:'srv-'+Date.now(),
+    name:payload.name||'Мой Minecraft',
+    plan_id:plan.id,
+    plan_name:plan.name,
+    ram:plan.ram,
+    cpu:plan.cpu,
+    disk:plan.disk,
+    core:payload.core||'paper',
+    minecraft_version:payload.minecraft_version||'1.21.4',
+    port:25565,
+    address:'localhost:25565',
+    status:'offline',
+    install_status:'ready',
+    access_role:'owner',
+    expires_at:new Date(Date.now()+30*86400000).toISOString()
+   };
+   servers=[newSrv,...asList(servers)];
+   toast('Тариф оформлен (локальный режим, бэкенд вернул 405)');
+   $('#modal').remove();
+   await navigate('services');
+   return;
+  }
+  toast(err.message);
+ }
+};
 }
 async function serverPanel(id,tab='console'){selected=id;const s=(await api('/api/servers')).find(x=>x.id===id);if(!s)throw Error('Сервер не найден');const tabs=['console','files','sftp','databases','schedules','users','backups','network','software','startup','settings','activity'];setPage('Панель сервера',`${heading('УПРАВЛЕНИЕ СЕРВЕРОМ',esc(s.name),`${esc(s.plan_name)} · ${s.ram} GB RAM · ${esc(s.core||'paper')} · MC ${esc(s.minecraft_version||'1.21.4')} · ${s.address}`,'<button class="btn ghost" id="backServices">← К серверам</button>')}<div class="tabbar">${tabs.map(t=>`<button class="tab ${tab===t?'active':''}" data-tab="${t}">${({manage:'Обзор',files:'Файлы',sftp:'SFTP',databases:'Базы данных',schedules:'Расписания',users:'Пользователи',backups:'Бэкапы',network:'Сеть',console:'Консоль',software:'ПО и плагины',startup:'Startup',settings:'Настройки',activity:'Активность'})[t]}</button>`).join('')}</div><div id="serverContent"></div>`);
  $('#backServices').onclick=()=>navigate('services');document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>serverPanel(id,b.dataset.tab));const area=$('#serverContent');

@@ -421,7 +421,25 @@ async function billing(){
  $('#billingPromoForm').onsubmit=async e=>{e.preventDefault();try{const code=new FormData(e.currentTarget).get('code');const d=await api('/api/promos/redeem',{method:'POST',body:JSON.stringify({code})});me=await api('/api/me');toast(d.message);billing()}catch(err){toast(err.message)}};
  document.querySelectorAll('[data-invoice]').forEach(b=>b.onclick=async e=>{e.preventDefault();try{const resp=await fetch(apiUrl(`/api/billing/invoices/${b.dataset.invoice}/text`),{headers:{Authorization:'Bearer '+token}});const blob=await resp.blob(),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='invoice.txt';a.click();URL.revokeObjectURL(a.href)}catch(e){toast(e.message)}});
 }
-async function loyalty(){const d=await api('/api/loyalty');setPage('Ранги и бонусы',`${heading('ПРОГРАММА ЛОЯЛЬНОСТИ','Ваш ранг: '+esc(d.name),'Получайте скидки и кэшбэк за пополнение баланса.')}<section class="card"><div class="metrics metrics-wide">${metric('ОБЩИЕ ПОПОЛНЕНИЯ',money(d.total_topups),'За всё время')}${metric('СКИДКА',d.discount_percent+'%','На аренду и продление')}${metric('КЭШБЭК',d.cashback_percent+'%','Возвращается на баланс')}${metric('СЛЕДУЮЩИЙ РАНГ',d.next_name||'Максимум',d.next_threshold?`От ${money(d.next_threshold)}`:'Вы достигли максимума')}</div><div class="progress"><div style="width:${d.progress_percent}%"></div></div><p class="notice">Прогресс к следующему рангу: ${d.progress_percent}%</p></section>`)}
+async function loyalty(){
+ const d=await api('/api/loyalty');
+ const r=d?.rank||d?.current_rank||d||{};
+ const name=String(r.name||d?.rank_name||d?.name||'Новичок');
+ const rawTopups=d?.total_topups??d?.topups_total??d?.total_deposited??d?.spent_total??r.total_topups??0;
+ const totalTopups=Number.isFinite(Number(rawTopups))?Number(rawTopups):0;
+ const rawDiscount=d?.discount_percent??d?.discount??r.discount_percent??r.discount??0;
+ const discount=Number.isFinite(Number(rawDiscount))?Number(rawDiscount):0;
+ const rawCashback=d?.cashback_percent??d?.cashback??r.cashback_percent??r.cashback??0;
+ const cashback=Number.isFinite(Number(rawCashback))?Number(rawCashback):0;
+ const nextRank=d?.next_rank||null;
+ const nextName=d?.next_name??nextRank?.name??(d?.next_threshold!=null||nextRank?.threshold!=null?null:'Максимум');
+ const nextThresholdRaw=d?.next_threshold??nextRank?.threshold??nextRank?.min_topups??null;
+ const nextThreshold=nextThresholdRaw!==null&&nextThresholdRaw!==undefined&&Number.isFinite(Number(nextThresholdRaw))?Number(nextThresholdRaw):null;
+ const rawProgress=d?.progress_percent??d?.progress??0;
+ const progress=Math.max(0,Math.min(100,Number.isFinite(Number(rawProgress))?Number(rawProgress):0));
+
+ setPage('Ранги и бонусы',`${heading('ПРОГРАММА ЛОЯЛЬНОСТИ','Ваш ранг: '+esc(name),'Получайте скидки и кэшбэк за пополнение баланса.')}<section class="card"><div class="metrics metrics-wide">${metric('ОБЩИЕ ПОПОЛНЕНИЯ',money(totalTopups),'За всё время')}${metric('СКИДКА',discount+'%','На аренду и продление')}${metric('КЭШБЭК',cashback+'%','Возвращается на баланс')}${metric('СЛЕДУЮЩИЙ РАНГ',esc(nextName||'Следующий уровень'),nextThreshold!==null?`От ${money(nextThreshold)}`:'Вы достигли максимума')}</div><div class="progress"><div style="width:${progress}%"></div></div><p class="notice">Прогресс к следующему рангу: ${progress}%</p></section>`);
+}
 async function support(){const d=await api('/api/tickets');setPage('Поддержка',`${heading('ЦЕНТР ПОМОЩИ','Техническая поддержка','Создайте обращение по оплате или работе игрового сервера.','<button class="btn primary" id="newTicket">＋ Новое обращение</button>')}<section class="card">${arr(d).map(t=>`<div class="file-row"><span><b>${esc(t.subject)}</b><small>${esc(t.department)} · ${esc(t.status)} · ${new Date(t.created_at).toLocaleString('ru-RU')}</small></span><button class="tiny-btn push" data-ticket="${t.id}">Открыть</button></div>`).join('')||'<div class="empty">Обращений пока нет.</div>'}</section>`);
  $('#newTicket').onclick=()=>ticketModal();document.querySelectorAll('[data-ticket]').forEach(b=>b.onclick=()=>ticketView(b.dataset.ticket));}
 function ticketModal(){const c=$('#content');c.insertAdjacentHTML('beforeend',`<div class="modal-back" id="modal"><form class="modal card" id="ticketForm"><button type="button" class="modal-x" id="close">×</button><h2>Новое обращение</h2><label>Тема<input name="subject" required minlength="4" maxlength="100"></label><label>Отдел<select name="department"><option value="technical">Технический</option><option value="billing">Биллинг</option><option value="other">Другое</option></select></label><label>Сообщение<textarea name="message" required minlength="5" rows="5"></textarea></label><button class="btn primary wide">Отправить</button></form></div>`);$('#close').onclick=()=>$('#modal').remove();$('#ticketForm').onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget));try{await api('/api/tickets',{method:'POST',body:JSON.stringify(f)});$('#modal').remove();toast('Обращение создано');support()}catch(e){toast(e.message)}}}

@@ -1,6 +1,8 @@
 import { getPool, makeSalt, hashPassword, signToken, parseJsonBody } from "../_auth.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MIN_NICK_LEN = 2;
+const MAX_NICK_LEN = 24;
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {
@@ -13,8 +15,11 @@ export default async function handler(req, res) {
     const email = String(body.email || "").trim().toLowerCase();
     const password = String(body.password || "");
 
-    if (nick.length < 2 || nick.length > 24) {
-      return res.status(400).json({ error: "Ник должен быть от 2 до 24 символов." });
+    const nickLength = [...nick].length;
+    if (nickLength < MIN_NICK_LEN || nickLength > MAX_NICK_LEN) {
+      return res.status(400).json({
+        error: `Ник должен быть от ${MIN_NICK_LEN} до ${MAX_NICK_LEN} символов (сейчас: ${nickLength}).`,
+      });
     }
     if (!EMAIL_RE.test(email)) {
       return res.status(400).json({ error: "Введи правильную почту." });

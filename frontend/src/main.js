@@ -6,9 +6,15 @@ const API_BASE=(import.meta.env.VITE_API_URL||'').trim().replace(/\/$/,'');
 const apiUrl=(path)=>`${API_BASE}${path.startsWith('/')?path:`/${path}`}`;
 let token=localStorage.getItem('gh_token')||'', me=null, servers=[], selected=null, currentPage='home', poll=null, pendingPlanId=null, pendingPromoCode='';
 const $=s=>document.querySelector(s);
-const money=n=>new Intl.NumberFormat('ru-RU').format(n)+' ₽';
+const money=n=>new Intl.NumberFormat('ru-RU').format(Number.isFinite(Number(n))?Number(n):0)+' ₽';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const arr=v=>Array.isArray(v)?v:(Array.isArray(v?.items)?v.items:(Array.isArray(v?.plans)?v.plans:[]));
+const arr=v=>{
+ if(Array.isArray(v))return v;
+ if(Array.isArray(v?.items))return v.items;
+ if(Array.isArray(v?.plans))return v.plans;
+ if(Array.isArray(v?.data))return v.data;
+ return [];
+};
 function toast(msg){const e=document.createElement('div');e.className='toast';e.textContent=msg;document.body.append(e);setTimeout(()=>e.remove(),3500)}
 async function api(url,opts={}){const headers={...(opts.headers||{})};if(token)headers.Authorization='Bearer '+token;if(!(opts.body instanceof FormData)&&opts.body!==undefined)headers['Content-Type']='application/json';const r=await fetch(apiUrl(url),{...opts,headers});let d;try{d=await r.json()}catch{d={}}if(!r.ok){if(r.status===401&&token){logout(false)}throw Error(d.detail||d.error||`HTTP ${r.status}: запрос не выполнен`)}return d}
 function btn(label,cls='ghost',attrs=''){return `<button class="btn ${cls}" ${attrs}>${label}</button>`}
@@ -142,7 +148,11 @@ function authView(mode='login'){
 }
 function logout(call=true){stopPoll();if(call)api('/api/auth/logout',{method:'POST'}).catch(()=>{});token='';me=null;localStorage.removeItem('gh_token');authView()}
 async function shell(){
- me=await api('/api/me');servers=await api('/api/servers');
+ const rawMe=await api('/api/me');
+ me=rawMe?.user||rawMe||{};
+ servers=arr(await api('/api/servers'));
+ const displayName=String(me?.username||me?.name||me?.nick||me?.login||me?.email||'Аккаунт');
+ const displayEmail=String(me?.email||'');
  app.innerHTML=`<div class="layout"><aside class="sidebar"><div class="brand"><span class="logo"><img src="/gamehost-mark.svg" alt="GameHost"></span><span>gamehost<span style="color:#62dfc0">.</span></span></div><div class="side-caption">ЛИЧНЫЙ КАБИНЕТ</div><nav id="nav">
  <button class="nav" data-page="public">⌂ <span>Главная сайта</span></button>
  <button class="nav active" data-page="home">◫ <span>Обзор аккаунта</span></button>
@@ -152,7 +162,7 @@ async function shell(){
  <button class="nav" data-page="loyalty">◇ <span>Ранги и бонусы</span></button>
  <button class="nav" data-page="support">✉ <span>Поддержка</span></button>
  ${me.is_admin?'<button class="nav" data-page="admin">⚙ <span>Админ-панель</span></button>':''}
- </nav><div class="sidebar-bottom"><div class="avatar"><img src="/gamehost-mark.svg" alt="GameHost"></div><div class="grow"><b>${esc(me.username)}</b><small>${esc(me.email)}</small></div><button class="tiny-btn" id="logout">Выйти</button></div></aside><main class="main"><header class="topbar"><div><div class="eyebrow">GAMEHOST CONTROL CENTER</div><div class="top-title" id="pageTitle">Главная</div></div><div class="local-pill"><span class="dot"></span> GAMEHOST PANEL</div></header><div id="content"></div></main></div>`;
+ </nav><div class="sidebar-bottom" style="display:flex;align-items:center;gap:10px;min-width:0"><div class="avatar" style="flex:0 0 auto"><img src="/gamehost-mark.svg" alt="GameHost"></div><div class="grow" style="min-width:0;overflow:hidden"><b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(displayName)}</b><small style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(displayEmail)}</small></div><button class="tiny-btn" id="logout" style="flex:0 0 auto">Выйти</button></div></aside><main class="main"><header class="topbar"><div><div class="eyebrow">GAMEHOST CONTROL CENTER</div><div class="top-title" id="pageTitle">Главная</div></div><div class="local-pill"><span class="dot"></span> GAMEHOST PANEL</div></header><div id="content"></div></main></div>`;
  $('#logout').onclick=()=>logout();$('#nav').querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>navigate(b.dataset.page));await navigate(location.hash==='#billing'?'billing':'home');
 }
 function setPage(title,html){$('#pageTitle').textContent=title;$('#content').innerHTML=html}
@@ -168,14 +178,36 @@ async function home(){
  const discount=Number(rank.discount_percent||0);
  const cashback=Number(rank.cashback_percent||0);
  const balanceVal=Number(me?.balance??d?.balance??0);
- setPage('Главная',`${heading('ОБЗОР','Добро пожаловать, '+esc(me?.username||me?.nick||'игрок'),'Управляйте игровыми серверами, услугами и балансом.','<button class="btn primary" id="goOrder">＋ Заказать сервер</button>')}<div class="metrics metrics-wide">${metric('БАЛАНС',money(balanceVal),'Доступно на аккаунте')}${metric('ВСЕ СЕРВЕРЫ',d?.servers_count??servers.length,'Арендованные услуги')}${metric('АКТИВНЫЕ',d?.active_count??0,'Запущенные серверы')}${metric('ВАШ РАНГ',esc(rankName),`Скидка ${discount}% · кэшбэк ${cashback}%`)}</div><div class="columns"><section class="card"><div class="card-top"><h2>Мои серверы</h2><button class="tiny-btn" id="allServers">Все услуги →</button></div>${arr(d?.servers).map(s=>{const st=String(s.status||'stopped');return `<div class="server-row"><div class="server-cube">▦</div><div class="grow"><b>${esc(s.name)}</b><small>${esc(s.plan_name)} · ${s.ram} GB RAM · ${esc(s.core||'paper')} · MC ${esc(s.minecraft_version||'1.21.4')} · ${esc(s.address||'')}</small></div><span class="state ${st==='running'?'on':''}">${esc(st.toUpperCase())}</span><button class="tiny-btn" data-server="${esc(s.id)}">Открыть</button></div>`}).join('')||'<div class="empty">У вас пока нет серверов. Закажите первый!</div>'}</section><section class="card"><h2>Инфраструктура</h2><div class="node-line"><span class="dot"></span><b>LOCAL-PC</b><span class="push green">ONLINE</span></div><p class="notice">Серверы работают на вашем компьютере. Публичные узлы и DDoS-защита пока не подключены.</p><div class="file-row">Подключение <span class="push">Локальное</span></div><div class="file-row">SFTP <span class="push">Не настроен</span></div></section></div><section class="card section-gap"><h2>Последние операции</h2>${arr(d?.transactions).map(t=>`<div class="file-row"><span>${esc(t.description)}</span><b class="push">${Number(t.amount)>0?'+':''}${money(Number(t.amount||0))}</b></div>`).join('')||'<p class="notice">Операций пока нет.</p>'}</section>`);
+ const userLabel=esc(me?.username||me?.name||me?.nick||me?.login||'игрок');
+ setPage('Главная',`${heading('ОБЗОР','Добро пожаловать, '+userLabel,'Управляйте игровыми серверами, услугами и балансом.','<button class="btn primary" id="goOrder">＋ Заказать сервер</button>')}<div class="metrics metrics-wide">${metric('БАЛАНС',money(balanceVal),'Доступно на аккаунте')}${metric('ВСЕ СЕРВЕРЫ',d?.servers_count??servers.length,'Арендованные услуги')}${metric('АКТИВНЫЕ',d?.active_count??0,'Запущенные серверы')}${metric('ВАШ РАНГ',esc(rankName),`Скидка ${discount}% · кэшбэк ${cashback}%`)}</div><div class="columns"><section class="card"><div class="card-top"><h2>Мои серверы</h2><button class="tiny-btn" id="allServers">Все услуги →</button></div>${arr(d?.servers).map(s=>{const st=String(s.status||'stopped');return `<div class="server-row"><div class="server-cube">▦</div><div class="grow"><b>${esc(s.name)}</b><small>${esc(s.plan_name)} · ${s.ram} GB RAM · ${esc(s.core||'paper')} · MC ${esc(s.minecraft_version||'1.21.4')} · ${esc(s.address||'')}</small></div><span class="state ${st==='running'?'on':''}">${esc(st.toUpperCase())}</span><button class="tiny-btn" data-server="${esc(s.id)}">Открыть</button></div>`}).join('')||'<div class="empty">У вас пока нет серверов. Закажите первый!</div>'}</section><section class="card"><h2>Инфраструктура</h2><div class="node-line"><span class="dot"></span><b>LOCAL-PC</b><span class="push green">ONLINE</span></div><p class="notice">Серверы работают на вашем компьютере. Публичные узлы и DDoS-защита пока не подключены.</p><div class="file-row">Подключение <span class="push">Локальное</span></div><div class="file-row">SFTP <span class="push">Не настроен</span></div></section></div><section class="card section-gap"><h2>Последние операции</h2>${arr(d?.transactions).map(t=>`<div class="file-row"><span>${esc(t.description)}</span><b class="push">${Number(t.amount)>0?'+':''}${money(Number(t.amount||0))}</b></div>`).join('')||'<p class="notice">Операций пока нет.</p>'}</section>`);
  $('#goOrder').onclick=()=>navigate('order');$('#allServers').onclick=()=>navigate('services');document.querySelectorAll('[data-server]').forEach(b=>b.onclick=()=>serverPanel(b.dataset.server));
 }
 async function services(){servers=arr(await api('/api/servers'));setPage('Мои серверы',`${heading('УСЛУГИ','Мои серверы','Ваши игровые инстансы и сроки аренды.','<button class="btn primary" id="buy">＋ Заказать сервер</button>')}<section class="card">${arr(servers).map(s=>`<div class="server-row"><div class="server-cube">▦</div><div class="grow"><b>${esc(s.name)}</b><small>${esc(s.plan_name)} · ${s.ram} GB RAM · ${s.disk} GB SSD · ${s.address}</small><small>Действует до ${new Date(s.expires_at).toLocaleString('ru-RU')}</small></div><span class="state ${s.status==='running'?'on':''}">${s.status.toUpperCase()}</span><button class="btn ghost" data-open="${s.id}">Панель</button></div>`).join('')||'<div class="empty">Список пуст. Создайте первый сервер.</div>'}</section>`);
  $('#buy').onclick=()=>navigate('order');document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>serverPanel(b.dataset.open));}
-async function orderPage(){const plans=arr(await api('/api/plans'));setPage('Заказать сервер',`${heading('КАТАЛОГ УСЛУГ','Выберите тариф','Сравните ресурсы и ограничения каждого тарифа. Для Free стоимость заказа — 0 ₽.')}<div class="order-grid">${arr(plans).map((p,i)=>`<div class="card plan-card tariff-card ${p.id==='free'?'is-free':''}"><div class="eyebrow">${p.id==='free'?'БЕСПЛАТНЫЙ ТАРИФ':`${p.ram} GB RAM`}</div><h2>${esc(p.name)}</h2><p>${esc(p.description)}</p>${planPriceMarkup(p)}${planFactsMarkup(p)}<button class="btn primary wide" data-plan="${esc(p.id)}">${p.id==='free'?'ПОЛУЧИТЬ FREE':'ВЫБРАТЬ ТАРИФ'}</button></div>`).join('')}</div>`);
- document.querySelectorAll('[data-plan]').forEach(b=>b.onclick=()=>orderForm(plans.find(p=>p.id===b.dataset.plan)));
- if(pendingPlanId){const plan=plans.find(p=>p.id===pendingPlanId);pendingPlanId=null;if(plan)orderForm(plan)}
+async function orderPage(){
+ let plans=[];
+ let loadError='';
+ try{
+  const rawPlans=await api('/api/plans');
+  plans=arr(rawPlans);
+ }catch(e){
+  loadError=e?.message||'Не удалось загрузить тарифы';
+ }
+ const cardsHtml=plans.length
+  ? plans.map(p=>`<div class="card plan-card tariff-card ${p.id==='free'?'is-free':''}"><div class="eyebrow">${p.id==='free'?'БЕСПЛАТНЫЙ ТАРИФ':`${p.ram||0} GB RAM`}</div><h2>${esc(p.name||'Тариф')}</h2><p>${esc(p.description||'')}</p>${planPriceMarkup(p)}${planFactsMarkup(p)}<button class="btn primary wide" data-plan="${esc(p.id)}">${p.id==='free'?'ПОЛУЧИТЬ FREE':'ВЫБРАТЬ ТАРИФ'}</button></div>`).join('')
+  : `<section class="card"><div class="eyebrow">КАТАЛОГ ТАРИФОВ</div><h2>Тарифы сейчас не отобразились</h2><p class="notice">${esc(loadError||'API вернул пустой список тарифов или недоступен.')}</p><p class="notice">Проверь подключение бэкенда / переменную <code>VITE_API_URL</code> на Vercel и ответ <code>/api/plans</code> в DevTools (Network).</p><button class="btn primary" id="retryPlans">Повторить загрузку</button></section>`;
+
+ setPage('Заказать сервер',`${heading('КАТАЛОГ УСЛУГ','Выберите тариф','Сравните ресурсы и ограничения каждого тарифа. Для Free стоимость заказа — 0 ₽.')}<div class="${plans.length?'order-grid':''}">${cardsHtml}</div>`);
+ if($('#retryPlans'))$('#retryPlans').onclick=()=>orderPage();
+ document.querySelectorAll('[data-plan]').forEach(b=>{
+  const plan=plans.find(p=>String(p.id)===String(b.dataset.plan));
+  if(plan)b.onclick=()=>orderForm(plan);
+ });
+ if(pendingPlanId){
+  const plan=plans.find(p=>String(p.id)===String(pendingPlanId));
+  pendingPlanId=null;
+  if(plan)orderForm(plan);
+ }
 }
 async function orderForm(plan){
  const c=$('#content');

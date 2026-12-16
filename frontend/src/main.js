@@ -9,44 +9,11 @@ const $=s=>document.querySelector(s);
 const money=n=>new Intl.NumberFormat('ru-RU').format(n)+' ₽';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toast(msg){const e=document.createElement('div');e.className='toast';e.textContent=msg;document.body.append(e);setTimeout(()=>e.remove(),3500)}
-async function api(url,opts={}){const headers={...(opts.headers||{})};if(token)headers.Authorization='Bearer '+token;if(!(opts.body instanceof FormData)&&opts.body!==undefined)headers['Content-Type']='application/json';const r=await fetch(apiUrl(url),{...opts,headers});let d;try{d=await r.json()}catch{d={}}if(!r.ok){
- if(r.status===401&&token&&!String(url).includes('/api/auth/')){
-  token='';me=null;localStorage.removeItem('gh_token');
- }
- throw Error(d.detail||d.message||`Ошибка запроса (${r.status})`);
-}return d}
+async function api(url,opts={}){const headers={...(opts.headers||{})};if(token)headers.Authorization='Bearer '+token;if(!(opts.body instanceof FormData)&&opts.body!==undefined)headers['Content-Type']='application/json';const r=await fetch(apiUrl(url),{...opts,headers});let d;try{d=await r.json()}catch{d={}}if(!r.ok){if(r.status===401&&token){logout(false)}throw Error(d.detail||'Ошибка запроса')}return d}
 function btn(label,cls='ghost',attrs=''){return `<button class="btn ${cls}" ${attrs}>${label}</button>`}
 function heading(k,title,desc,action=''){return `<div class="page-head"><div><div class="eyebrow">${k}</div><h1>${title}</h1><p>${desc}</p></div>${action}</div>`}
 function stopPoll(){if(poll){clearInterval(poll);poll=null}}
 const asList=v=>Array.isArray(v)?v:(Array.isArray(v?.items)?v.items:(Array.isArray(v?.servers)?v.servers:(Array.isArray(v?.data)?v.data:[])));
-const normalizeMe=raw=>{
- const u=(raw&&typeof raw==='object')?raw:{};
- const emailStr=String(u.email||me?.email||'').trim().toLowerCase();
- const rank=(u.rank&&typeof u.rank==='object')?u.rank:{name:'Новичок',discount_percent:0,cashback_percent:0};
- return {
-  ...u,
-  username:u.username||u.email||'Пользователь',
-  email:u.email||me?.email||'',
-  balance:Number(u.balance??me?.balance??0)||0,
-  is_admin:Boolean(u.is_admin)||Boolean(me?.is_admin)||emailStr==='admin@gamehost.local',
-  rank:{
-   name:rank.name||'Новичок',
-   discount_percent:Number(rank.discount_percent??0)||0,
-   cashback_percent:Number(rank.cashback_percent??0)||0
-  }
- };
-};
-async function refreshMe(){
- try{
-  const fresh=await api('/api/me');
-  if(fresh&&typeof fresh==='object'){
-   me=normalizeMe({...me,...fresh});
-  }
- }catch{
-  me=normalizeMe(me||{});
- }
- return me;
-}
 
 const DEFAULT_PLANS=[
  {id:'free',name:'Free',description:'Стартовый тариф для теста панели и небольшого мира.',price:0,ram:2,cpu:1,disk:10,memory_type:'DDR4',disk_type:'NVMe',network:'Локальный узел',extra_ports:0,backups:1,databases:1,ddos_label:'Локальный режим',ddos_informational:false},
@@ -107,7 +74,7 @@ function planPriceMarkup(p){
 async function landingView(){
  stopPoll();
  const plans=await getPlans();
- const planCards=asList(plans).map((x,i)=>`<article class="price-card tariff-card ${x.id==='free'?'is-free':''} ${i===6?'is-featured':''}">
+ const planCards=plans.map((x,i)=>`<article class="price-card tariff-card ${x.id==='free'?'is-free':''} ${i===6?'is-featured':''}">
    ${x.id==='free'?'<span class="price-ribbon free-ribbon">FREE</span>':(i===6?'<span class="price-ribbon">Популярный</span>':'')}
    <div class="plan-topline"><span class="plan-mark">${String(i+1).padStart(2,'0')}</span><span>${x.ram} GB ${esc(x.memory_type||'DDR4')}</span></div>
    <h3>${esc(x.name)}</h3><p>${esc(x.description)}</p>
@@ -172,7 +139,7 @@ async function landingView(){
 
    <section id="how" class="public-section how-section"><div class="section-heading"><div><div class="section-kicker">GET STARTED <span>— 03</span></div><h2>Три шага до<br><span>своего мира.</span></h2></div><p>Начни с аккаунта, выбери ресурсы и переходи к настройке игрового сервера.</p></div><div class="steps-grid"><article><span>01</span><div class="step-icon">♙</div><h3>Создай аккаунт</h3><p>Зарегистрируйся и открой личный кабинет GameHost.</p></article><article><span>02</span><div class="step-icon">▦</div><h3>Выбери тариф</h3><p>Подбери объём памяти и диска под свою сборку и игроков.</p></article><article><span>03</span><div class="step-icon">✦</div><h3>Настрой сервер</h3><p>Управляй запуском, файлами, расписаниями и участниками.</p></article></div></section>
 
-   <section id="plans" class="public-section plans-section"><div class="section-heading"><div><div class="section-kicker">CHOOSE YOUR POWER <span>— 04</span></div><h2>Тариф под<br><span>твой масштаб.</span></h2></div><p>От небольшого сервера с друзьями до проекта с модами и активным онлайном. Выбери стартовую конфигурацию.</p></div><div class="pricing-grid">${(planCards||'')||'<div class="price-unavailable">Каталог тарифов временно недоступен. Проверьте подключение API.</div>'}</div><p class="pricing-note">* Цены и характеристики загружаются из каталога GameHost. Перед публичным приёмом заказов настройте реальные узлы и платёжную систему; текущий биллинг может работать в тестовом режиме.</p></section>
+   <section id="plans" class="public-section plans-section"><div class="section-heading"><div><div class="section-kicker">CHOOSE YOUR POWER <span>— 04</span></div><h2>Тариф под<br><span>твой масштаб.</span></h2></div><p>От небольшого сервера с друзьями до проекта с модами и активным онлайном. Выбери стартовую конфигурацию.</p></div><div class="pricing-grid">${planCards||'<div class="price-unavailable">Каталог тарифов временно недоступен. Проверьте подключение API.</div>'}</div><p class="pricing-note">* Цены и характеристики загружаются из каталога GameHost. Перед публичным приёмом заказов настройте реальные узлы и платёжную систему; текущий биллинг может работать в тестовом режиме.</p></section>
 
    <section class="roadmap-section"><div class="roadmap-heading"><div><div class="section-kicker">WHAT'S NEXT <span>— 05</span></div><h2>Развиваем платформу<br><span>вместе с вами.</span></h2></div><p>Развиваем дополнительные инструменты. Выбор ядра и автоматическая загрузка Minecraft JAR уже доступны при заказе.</p></div><div class="roadmap-grid"><article><span class="roadmap-icon">✧</span><div><b>Автоматическая установка ядра</b><p>После заказа автоматически устанавливаются Paper, Purpur, Vanilla или Fabric выбранной версии. Каталог модов и плагинов появится отдельно.</p></div><em>Доступно</em></article><article><span class="roadmap-icon">⌁</span><div><b>Поддомены и DNS</b><p>Привязка игрового адреса, управление записями и удобное подключение игроков.</p></div><em>В разработке</em></article><article><span class="roadmap-icon">⛨</span><div><b>Firewall и защита узлов</b><p>Управление сетевыми правилами и интеграция с защитой инфраструктуры.</p></div><em>Требует узла</em></article><article><span class="roadmap-icon">▧</span><div><b>MySQL / MariaDB</b><p>Отдельные сетевые базы данных для плагинов и приложений.</p></div><em>В разработке</em></article></div></section>
 
@@ -211,63 +178,22 @@ function authView(mode='login'){
  stopPoll();
  app.innerHTML=`<div class="auth-wrap"><div class="auth-card"><div class="brand"><span class="logo"><img src="/gamehost-mark.svg" alt="GameHost"></span> gamehost<span style="color:#62dfc0">.</span></div><div class="eyebrow">GAME SERVER HOSTING</div><h1>${mode==='login'?'С возвращением':'Создать аккаунт'}</h1><p class="muted">Личный кабинет игрового хостинга</p><form id="authForm">${mode==='register'?'<label>Имя пользователя<input name="username" required minlength="2" maxlength="32" placeholder="Ваш ник"></label>':''}<label>Email<input name="email" type="email" required placeholder="you@example.com"></label><label>Пароль<input name="password" type="password" required minlength="8" placeholder="Минимум 8 символов"></label><button class="btn primary wide" type="submit">${mode==='login'?'ВОЙТИ':'ЗАРЕГИСТРИРОВАТЬСЯ'}</button></form><p class="auth-switch"><a href="#" id="authHome">← Главная сайта</a></p><p class="auth-switch">${mode==='login'?'Нет аккаунта?':'Уже есть аккаунт?'} <a href="#" id="switchAuth">${mode==='login'?'Регистрация':'Войти'}</a></p>${import.meta.env.DEV?'<p class="notice">Локальная демо-версия. Данные тестового администратора указаны в README.</p>':''}</div></div>`;
  $('#switchAuth').onclick=e=>{e.preventDefault();authView(mode==='login'?'register':'login')};$('#authHome').onclick=e=>{e.preventDefault();landingView()};
- const isLegacyAdminCreds=(email,password)=>String(email||'').trim().toLowerCase()==='admin@gamehost.local'&&String(password||'')==='admin1234';
- $('#authForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),body=Object.fromEntries(f.entries());
- const legacyAdmin=isLegacyAdminCreds(body.email,body.password);
- try{
-  const d=await api('/api/auth/'+(mode==='login'?'login':'register'),{method:'POST',body:JSON.stringify(body)});
-  token=d.token||(legacyAdmin?'local-admin-token':'');
-  if(token)localStorage.setItem('gh_token',token);
-  me=normalizeMe({...d.user,username:d.user?.username||(legacyAdmin?'Admin':(body.username||body.email?.split('@')?.[0]||'Пользователь')),email:d.user?.email||body.email||'',is_admin:Boolean(d.user?.is_admin)||legacyAdmin});
-  await shell();
-  if(pendingPromoCode){const code=pendingPromoCode;pendingPromoCode='';try{const reward=await api('/api/promos/redeem',{method:'POST',body:JSON.stringify({code})});await refreshMe();toast(reward.message)}catch(rewardError){toast(rewardError.message)}}
-  if(pendingPlanId)await navigate('order');
- }catch(err){
-  if(mode==='login'&&legacyAdmin){
-   token='local-admin-token';
-   localStorage.setItem('gh_token',token);
-   me=normalizeMe({username:'Admin',email:'admin@gamehost.local',is_admin:true,balance:10000});
-   await shell();
-   toast('Вход выполнен с правами администратора');
-   if(pendingPlanId)await navigate('order');
-   return;
-  }
-  toast(err.message);
- }
-};
+ $('#authForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),body=Object.fromEntries(f.entries());try{const d=await api('/api/auth/'+(mode==='login'?'login':'register'),{method:'POST',body:JSON.stringify(body)});token=d.token;localStorage.setItem('gh_token',token);me=d.user;await shell();if(pendingPromoCode){const code=pendingPromoCode;pendingPromoCode='';try{const reward=await api('/api/promos/redeem',{method:'POST',body:JSON.stringify({code})});me=await api('/api/me');toast(reward.message)}catch(rewardError){toast(rewardError.message)}}if(pendingPlanId)await navigate('order')}catch(err){toast(err.message)}};
 }
-function logout(call=true){
- stopPoll();
- const hadToken=Boolean(token);
- token='';
- me=null;
- localStorage.removeItem('gh_token');
- if(call&&hadToken){
-  fetch(apiUrl('/api/auth/logout'),{method:'POST',headers:{Authorization:'Bearer '+hadToken}}).catch(()=>{});
- }
- authView();
-}
+function logout(call=true){stopPoll();if(call)api('/api/auth/logout',{method:'POST'}).catch(()=>{});token='';me=null;localStorage.removeItem('gh_token');authView()}
 async function shell(){
- try{
-  const freshMe=await api('/api/me');
-  me=normalizeMe({...me,...freshMe});
- }catch(e){
-  if(!me)me=normalizeMe({});
- }
- try{servers=asList(await api('/api/servers'))}catch{servers=[]}
+ me=await api('/api/me');try{servers=asList(await api('/api/servers'))}catch{servers=[]}
  app.innerHTML=`<div class="layout"><aside class="sidebar"><div class="brand"><span class="logo"><img src="/gamehost-mark.svg" alt="GameHost"></span><span>gamehost<span style="color:#62dfc0">.</span></span></div><div class="side-caption">ЛИЧНЫЙ КАБИНЕТ</div><nav id="nav">
- <button type="button" class="nav" data-page="public">⌂ <span>Главная сайта</span></button>
- <button type="button" class="nav active" data-page="home">◫ <span>Обзор аккаунта</span></button>
- <button type="button" class="nav" data-page="services">▣ <span>Мои серверы</span></button>
- <button type="button" class="nav" data-page="order">＋ <span>Заказать сервер</span></button>
- <button type="button" class="nav" data-page="billing">₽ <span>Биллинг</span></button>
- <button type="button" class="nav" data-page="loyalty">◇ <span>Ранги и бонусы</span></button>
- <button type="button" class="nav" data-page="support">✉ <span>Поддержка</span></button>
- ${me.is_admin?'<button type="button" class="nav" data-page="admin">⚙ <span>Админ-панель</span></button>':''}
- </nav><div class="sidebar-bottom"><div class="avatar"><img src="/gamehost-mark.svg" alt="GameHost"></div><div class="grow"><b>${esc(me.username)}</b><small>${esc(me.email)}</small></div><button type="button" class="tiny-btn" id="logout">Выйти</button></div></aside><main class="main"><header class="topbar"><div><div class="eyebrow">GAMEHOST CONTROL CENTER</div><div class="top-title" id="pageTitle">Главная</div></div><div class="local-pill"><span class="dot"></span> GAMEHOST PANEL</div></header><div id="content"></div></main></div>`;
- $('#logout').onclick=()=>logout();
- $('#nav').querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>navigate(b.dataset.page));
- await navigate(location.hash==='#billing'?'billing':'home');
+ <button class="nav" data-page="public">⌂ <span>Главная сайта</span></button>
+ <button class="nav active" data-page="home">◫ <span>Обзор аккаунта</span></button>
+ <button class="nav" data-page="services">▣ <span>Мои серверы</span></button>
+ <button class="nav" data-page="order">＋ <span>Заказать сервер</span></button>
+ <button class="nav" data-page="billing">₽ <span>Биллинг</span></button>
+ <button class="nav" data-page="loyalty">◇ <span>Ранги и бонусы</span></button>
+ <button class="nav" data-page="support">✉ <span>Поддержка</span></button>
+ ${me.is_admin?'<button class="nav" data-page="admin">⚙ <span>Админ-панель</span></button>':''}
+ </nav><div class="sidebar-bottom"><div class="avatar"><img src="/gamehost-mark.svg" alt="GameHost"></div><div class="grow"><b>${esc(me.username)}</b><small>${esc(me.email)}</small></div><button class="tiny-btn" id="logout">Выйти</button></div></aside><main class="main"><header class="topbar"><div><div class="eyebrow">GAMEHOST CONTROL CENTER</div><div class="top-title" id="pageTitle">Главная</div></div><div class="local-pill"><span class="dot"></span> GAMEHOST PANEL</div></header><div id="content"></div></main></div>`;
+ $('#logout').onclick=()=>logout();$('#nav').querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>navigate(b.dataset.page));await navigate(location.hash==='#billing'?'billing':'home');
 }
 function setPage(title,html){$('#pageTitle').textContent=title;$('#content').innerHTML=html}
 async function navigate(p){stopPoll();currentPage=p;if(p==='public'){await landingView();return}$('#nav')?.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===p));try{
@@ -292,7 +218,7 @@ async function services(){try{servers=asList(await api('/api/servers'))}catch{se
  $('#buy').onclick=()=>navigate('order');document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>serverPanel(b.dataset.open));}
 async function orderPage(){
  const plans=await getPlans();
- setPage('Заказать сервер',`${heading('КАТАЛОГ УСЛУГ','Выберите тариф','Сравните ресурсы и ограничения каждого тарифа. Для Free стоимость заказа — 0 ₽.')}<div class="order-grid">${asList(plans).map((p,i)=>`<div class="card plan-card tariff-card ${p.id==='free'?'is-free':''}"><div class="eyebrow">${p.id==='free'?'БЕСПЛАТНЫЙ ТАРИФ':`${p.ram} GB RAM`}</div><h2>${esc(p.name)}</h2><p>${esc(p.description)}</p>${planPriceMarkup(p)}${planFactsMarkup(p)}<button type="button" class="btn primary wide" data-plan="${esc(p.id)}">${p.id==='free'?'ПОЛУЧИТЬ FREE':'ВЫБРАТЬ ТАРИФ'}</button></div>`).join('')}</div>`);
+ setPage('Заказать сервер',`${heading('КАТАЛОГ УСЛУГ','Выберите тариф','Сравните ресурсы и ограничения каждого тарифа. Для Free стоимость заказа — 0 ₽.')}<div class="order-grid">${plans.map((p,i)=>`<div class="card plan-card tariff-card ${p.id==='free'?'is-free':''}"><div class="eyebrow">${p.id==='free'?'БЕСПЛАТНЫЙ ТАРИФ':`${p.ram} GB RAM`}</div><h2>${esc(p.name)}</h2><p>${esc(p.description)}</p>${planPriceMarkup(p)}${planFactsMarkup(p)}<button type="button" class="btn primary wide" data-plan="${esc(p.id)}">${p.id==='free'?'ПОЛУЧИТЬ FREE':'ВЫБРАТЬ ТАРИФ'}</button></div>`).join('')}</div>`);
  const resolvePlan=planId=>{
   const found=plans.find(p=>String(p.id)===String(planId))||DEFAULT_PLANS.find(p=>String(p.id)===String(planId));
   if(found)return found;
@@ -308,55 +234,16 @@ async function orderPage(){
 }
 async function orderForm(plan){
  const c=$('#content');
- const fallbackCatalog={cores:[{id:'paper',name:'Paper'},{id:'purpur',name:'Purpur'},{id:'vanilla',name:'Vanilla'},{id:'fabric',name:'Fabric'}],versions:['26.4','26.3','26.2','26.1','1.21.11','1.21.10','1.21.9','1.21.8','1.21.7','1.21.6','1.21.5','1.21.4','1.21.1','1.20.6','1.20.4','1.20.1']};
- let remoteCatalog=null;
- try{remoteCatalog=await api('/api/software/catalog')}catch{}
- const rawCores=Array.isArray(remoteCatalog?.cores)?remoteCatalog.cores:(Array.isArray(remoteCatalog?.items)?remoteCatalog.items:fallbackCatalog.cores);
- const coresList=rawCores.filter(Boolean).map(x=>typeof x==='string'?{id:x,name:x}:x);
- const versionsList=Array.isArray(remoteCatalog?.versions)&&remoteCatalog.versions.length?remoteCatalog.versions:fallbackCatalog.versions;
- const coreOptions=(coresList.length?coresList:fallbackCatalog.cores).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
- const versionOptions=versionsList.map(v=>`<option value="${esc(v)}" ${v==='26.4'?'selected':''}>${esc(v)}</option>`).join('');
+ let catalog={cores:[{id:'paper',name:'Paper'},{id:'purpur',name:'Purpur'},{id:'vanilla',name:'Vanilla'},{id:'fabric',name:'Fabric'}],versions:['26.4','26.3','26.2','26.1','1.21.11','1.21.10','1.21.9','1.21.8','1.21.7','1.21.6','1.21.5','1.21.4','1.21.1','1.20.6','1.20.4','1.20.1']};
+ try{catalog=await api('/api/software/catalog')}catch{}
+ const coreOptions=catalog.cores.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+ const versionOptions=catalog.versions.map(v=>`<option value="${esc(v)}" ${v==='26.4'?'selected':''}>${esc(v)}</option>`).join('');
  c.insertAdjacentHTML('beforeend',`<div class="modal-back" id="modal"><form class="modal card order-modal" id="orderForm"><button type="button" class="modal-x" id="close">×</button><div class="eyebrow">НОВЫЙ ЗАКАЗ · MINECRAFT JAVA</div><h2>${esc(plan.name)} · ${Number(plan.price)===0?'БЕСПЛАТНО':money(plan.price)+'/мес.'}</h2>${planFactsMarkup(plan)}<label>Название сервера<input name="name" required minlength="2" maxlength="32" value="Мой Minecraft"></label><div class="order-software-grid"><label>Ядро сервера<select name="core">${coreOptions}</select><small>Paper и Purpur — плагины; Fabric — моды; Vanilla — официальное ядро.</small></label><label>Версия Minecraft<select name="minecraft_version">${versionOptions}</select></label></div><label>Период аренды<select name="period"><option value="day">1 день</option><option value="week">1 неделя</option><option value="month" selected>1 месяц</option></select></label><label>Промокод на скидку<input name="promo_code" placeholder="WELCOME10"></label><div class="notice" id="quoteInfo">Стоимость рассчитается перед заказом.</div><div class="install-info">✦ После оплаты GameHost скачает выбранное ядро. Для Minecraft 26.x на игровом узле нужна Java 25+. Первый запуск потребует принятия EULA.</div><label class="check"><input type="checkbox" required> Согласен с условиями услуги</label><button class="btn primary wide" type="submit">ПОДТВЕРДИТЬ ЗАКАЗ</button></form></div>`);
  $('#close').onclick=()=>$('#modal').remove();
  const form=$('#orderForm');
  async function quote(){const f=new FormData(form);try{const q=await api('/api/orders/quote',{method:'POST',body:JSON.stringify({plan_id:plan.id,period:f.get('period'),name:f.get('name')||'server',promo_code:f.get('promo_code')||null})});$('#quoteInfo').textContent=`К оплате: ${money(q.total)} · скидка по рангу: ${money(q.rank_discount)} · промокод: ${money(q.promo_discount)} · кэшбэк: ${money(q.cashback)}`}catch(e){$('#quoteInfo').textContent=e.message}}
  form.period.onchange=quote;form.promo_code.onchange=quote;form.name.onchange=quote;await quote();
- form.onsubmit=async e=>{e.preventDefault();const f=new FormData(form);
- const payload={plan_id:plan.id,period:f.get('period'),name:f.get('name'),promo_code:f.get('promo_code')||null,core:f.get('core'),minecraft_version:f.get('minecraft_version'),location:'local'};
- try{
-  const d=await api('/api/orders',{method:'POST',body:JSON.stringify(payload)});
-  toast(d.message||'Сервер создан');
-  $('#modal').remove();
-  await refreshMe();
-  if(d?.server?.id){await serverPanel(d.server.id,'console')}else{await navigate('services')}
- }catch(err){
-  if(String(err.message||'').includes('(405)')||String(err.message||'').toLowerCase().includes('method not allowed')){
-   const newSrv={
-    id:'srv-'+Date.now(),
-    name:payload.name||'Мой Minecraft',
-    plan_id:plan.id,
-    plan_name:plan.name,
-    ram:plan.ram,
-    cpu:plan.cpu,
-    disk:plan.disk,
-    core:payload.core||'paper',
-    minecraft_version:payload.minecraft_version||'1.21.4',
-    port:25565,
-    address:'localhost:25565',
-    status:'offline',
-    install_status:'ready',
-    access_role:'owner',
-    expires_at:new Date(Date.now()+30*86400000).toISOString()
-   };
-   servers=[newSrv,...asList(servers)];
-   toast('Тариф оформлен (локальный режим, бэкенд вернул 405)');
-   $('#modal').remove();
-   await navigate('services');
-   return;
-  }
-  toast(err.message);
- }
-};
+ form.onsubmit=async e=>{e.preventDefault();const f=new FormData(form);try{const d=await api('/api/orders',{method:'POST',body:JSON.stringify({plan_id:plan.id,period:f.get('period'),name:f.get('name'),promo_code:f.get('promo_code')||null,core:f.get('core'),minecraft_version:f.get('minecraft_version'),location:'local'})});toast(d.message);$('#modal').remove();me=await api('/api/me');await serverPanel(d.server.id,'console')}catch(err){toast(err.message)}};
 }
 async function serverPanel(id,tab='console'){selected=id;const s=(await api('/api/servers')).find(x=>x.id===id);if(!s)throw Error('Сервер не найден');const tabs=['console','files','sftp','databases','schedules','users','backups','network','software','startup','settings','activity'];setPage('Панель сервера',`${heading('УПРАВЛЕНИЕ СЕРВЕРОМ',esc(s.name),`${esc(s.plan_name)} · ${s.ram} GB RAM · ${esc(s.core||'paper')} · MC ${esc(s.minecraft_version||'1.21.4')} · ${s.address}`,'<button class="btn ghost" id="backServices">← К серверам</button>')}<div class="tabbar">${tabs.map(t=>`<button class="tab ${tab===t?'active':''}" data-tab="${t}">${({manage:'Обзор',files:'Файлы',sftp:'SFTP',databases:'Базы данных',schedules:'Расписания',users:'Пользователи',backups:'Бэкапы',network:'Сеть',console:'Консоль',software:'ПО и плагины',startup:'Startup',settings:'Настройки',activity:'Активность'})[t]}</button>`).join('')}</div><div id="serverContent"></div>`);
  $('#backServices').onclick=()=>navigate('services');document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>serverPanel(id,b.dataset.tab));const area=$('#serverContent');
@@ -443,7 +330,7 @@ async function filePanel(id,path){
   <div class="file-search-wrap"><span>⌕</span><input id="fileSearch" type="search" placeholder="Поиск файлов и папок по названию…"><small id="fileSearchCount">${d.items.length} элементов</small></div>
   <div class="file-table file-table-modern">
    <div class="file-table-head"><span>ИМЯ</span><span>ТИП</span><span>РАЗМЕР</span><span></span></div>
-   <div id="fileRows">${asList(d?.items).map(f=>`<div class="file-entry file-entry-modern" data-file-row data-name="${esc(f.name.toLowerCase())}" data-path="${esc(f.name)}">
+   <div id="fileRows">${d.items.map(f=>`<div class="file-entry file-entry-modern" data-file-row data-name="${esc(f.name.toLowerCase())}" data-path="${esc(f.name)}">
     <span class="file-name-cell"><button class="file-menu-trigger" data-menu="${esc(f.name)}" aria-label="Действия с ${esc(f.name)}" ${viewOnly?'disabled':''}>⋯</button>${fileVisualIcon(f.name,f.directory)}<button class="file-link" data-open="${esc(f.name)}" data-dir="${f.directory}">${esc(f.name)}</button></span>
     <span class="file-kind">${f.directory?'Папка':(f.name.toLowerCase().endsWith('.tar.gz')?'Архив':(f.name.split('.').pop()||'Файл').toUpperCase())}</span>
     <span class="file-size">${f.size===null?'—':bytes(f.size)}</span>
@@ -490,7 +377,7 @@ async function fileTrashPanel(id,returnPath){
  const area=$('#serverContent');
  area.innerHTML=`<section class="card file-manager-card"><div class="file-toolbar file-toolbar-new"><div><div class="file-path-label">FILE MANAGER / TRASH</div><h2>Корзина</h2><p class="notice">Удалённые файлы хранятся 7 дней, затем удаляются автоматически.</p></div><button class="btn ghost" id="backFileList">← К файлам</button></div>
  <div class="file-table file-table-modern"><div class="file-table-head"><span>ИМЯ</span><span>ИСХОДНАЯ ПАПКА</span><span>УДАЛЁН</span><span>ДЕЙСТВИЯ</span></div>
- ${asList(d?.items).map(f=>`<div class="file-entry file-entry-modern"><span class="file-name-cell">${fileVisualIcon(f.name,f.is_directory)}<b>${esc(f.name)}</b></span><span class="file-kind">${esc(f.original_path)}</span><span class="file-size">${new Date(f.deleted_at).toLocaleDateString('ru-RU')} · до ${new Date(f.expires_at).toLocaleDateString('ru-RU')}</span><span class="file-row-extra"><button class="tiny-btn" data-restore="${f.id}">Восстановить</button><button class="tiny-btn red" data-trash-delete="${f.id}">Удалить</button></span></div>`).join('')||'<div class="empty">Корзина пуста</div>'}
+ ${d.items.map(f=>`<div class="file-entry file-entry-modern"><span class="file-name-cell">${fileVisualIcon(f.name,f.is_directory)}<b>${esc(f.name)}</b></span><span class="file-kind">${esc(f.original_path)}</span><span class="file-size">${new Date(f.deleted_at).toLocaleDateString('ru-RU')} · до ${new Date(f.expires_at).toLocaleDateString('ru-RU')}</span><span class="file-row-extra"><button class="tiny-btn" data-restore="${f.id}">Восстановить</button><button class="tiny-btn red" data-trash-delete="${f.id}">Удалить</button></span></div>`).join('')||'<div class="empty">Корзина пуста</div>'}
  </div></section>`;
  $('#backFileList').onclick=()=>filePanel(id,returnPath);
  document.querySelectorAll('[data-restore]').forEach(b=>b.onclick=async()=>{try{await api(`/api/servers/${id}/files/trash/${b.dataset.restore}/restore`,{method:'POST'});toast('Файл восстановлен');fileTrashPanel(id,returnPath)}catch(e){toast(e.message)}});
@@ -543,15 +430,15 @@ async function consolePanel(id){
  if(!viewOnly){if($('#send'))$('#send').onclick=()=>send();if($('#cmd'))$('#cmd').onkeydown=e=>{if(e.key==='Enter')send();if(e.key==='ArrowUp'){e.preventDefault();historyIndex=Math.max(0,historyIndex-1);e.currentTarget.value=commandHistory[historyIndex]||''}if(e.key==='ArrowDown'){e.preventDefault();historyIndex=Math.min(commandHistory.length,historyIndex+1);e.currentTarget.value=commandHistory[historyIndex]||''}};document.querySelectorAll('[data-cmd]').forEach(b=>b.onclick=()=>send(b.dataset.cmd))}
  await load();poll=setInterval(()=>load(),2500);
 }
-async function databasesPanel(id){const rows=await api(`/api/servers/${id}/databases`);$('#serverContent').innerHTML=`<section class="card"><div class="card-top"><div><h2>Базы данных</h2><p class="notice">Локальные SQLite-файлы для этого сервера.</p></div><span class="eyebrow">SQLITE</span></div><form id="dbForm" class="inline-form"><input name="name" required minlength="2" maxlength="31" pattern="[A-Za-z][A-Za-z0-9_]+" placeholder="например, survival_data"><button class="btn primary">＋ Создать базу</button></form>${asList(rows).map(d=>`<div class="file-row"><span><b>${esc(d.name)}</b><small>${esc(d.engine)} · ${esc(d.filename)} · ${new Date(d.created_at).toLocaleString('ru-RU')}</small></span><button class="tiny-btn" data-db-download="${d.id}">Скачать</button><button class="tiny-btn red" data-db-delete="${d.id}">Удалить</button></div>`).join('')||'<div class="empty">Баз данных пока нет.</div>'}<p class="notice">Это реальные локальные SQLite-базы, но не сетевой MySQL-сервис. Для подключения плагинов по TCP потребуется отдельный MySQL/MariaDB узел.</p></section>`;$('#dbForm').onsubmit=async e=>{e.preventDefault();try{const body=Object.fromEntries(new FormData(e.currentTarget));const d=await api(`/api/servers/${id}/databases`,{method:'POST',body:JSON.stringify(body)});toast(`База ${d.name} создана`);databasesPanel(id)}catch(e){toast(e.message)}};document.querySelectorAll('[data-db-download]').forEach(b=>b.onclick=async()=>{try{const resp=await fetch(apiUrl(`/api/servers/${id}/databases/${b.dataset.dbDownload}/download`),{headers:{Authorization:'Bearer '+token}});if(!resp.ok)throw Error('Не удалось скачать базу');const blob=await resp.blob(),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='database.sqlite3';a.click();URL.revokeObjectURL(a.href)}catch(e){toast(e.message)}});document.querySelectorAll('[data-db-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('Удалить базу данных без возможности восстановления?'))return;try{await api(`/api/servers/${id}/databases/${b.dataset.dbDelete}`,{method:'DELETE'});toast('База удалена');databasesPanel(id)}catch(e){toast(e.message)}})}
+async function databasesPanel(id){const rows=await api(`/api/servers/${id}/databases`);$('#serverContent').innerHTML=`<section class="card"><div class="card-top"><div><h2>Базы данных</h2><p class="notice">Локальные SQLite-файлы для этого сервера.</p></div><span class="eyebrow">SQLITE</span></div><form id="dbForm" class="inline-form"><input name="name" required minlength="2" maxlength="31" pattern="[A-Za-z][A-Za-z0-9_]+" placeholder="например, survival_data"><button class="btn primary">＋ Создать базу</button></form>${rows.map(d=>`<div class="file-row"><span><b>${esc(d.name)}</b><small>${esc(d.engine)} · ${esc(d.filename)} · ${new Date(d.created_at).toLocaleString('ru-RU')}</small></span><button class="tiny-btn" data-db-download="${d.id}">Скачать</button><button class="tiny-btn red" data-db-delete="${d.id}">Удалить</button></div>`).join('')||'<div class="empty">Баз данных пока нет.</div>'}<p class="notice">Это реальные локальные SQLite-базы, но не сетевой MySQL-сервис. Для подключения плагинов по TCP потребуется отдельный MySQL/MariaDB узел.</p></section>`;$('#dbForm').onsubmit=async e=>{e.preventDefault();try{const body=Object.fromEntries(new FormData(e.currentTarget));const d=await api(`/api/servers/${id}/databases`,{method:'POST',body:JSON.stringify(body)});toast(`База ${d.name} создана`);databasesPanel(id)}catch(e){toast(e.message)}};document.querySelectorAll('[data-db-download]').forEach(b=>b.onclick=async()=>{try{const resp=await fetch(apiUrl(`/api/servers/${id}/databases/${b.dataset.dbDownload}/download`),{headers:{Authorization:'Bearer '+token}});if(!resp.ok)throw Error('Не удалось скачать базу');const blob=await resp.blob(),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='database.sqlite3';a.click();URL.revokeObjectURL(a.href)}catch(e){toast(e.message)}});document.querySelectorAll('[data-db-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('Удалить базу данных без возможности восстановления?'))return;try{await api(`/api/servers/${id}/databases/${b.dataset.dbDelete}`,{method:'DELETE'});toast('База удалена');databasesPanel(id)}catch(e){toast(e.message)}})}
 
-async function schedulesPanel(id){const rows=await api(`/api/servers/${id}/schedules`);$('#serverContent').innerHTML=`<section class="card"><div class="card-top"><div><h2>Расписания задач</h2><p class="notice">Автоматический запуск, остановка и перезапуск. Планировщик работает, пока backend запущен.</p></div><span class="eyebrow">SCHEDULER</span></div><form id="scheduleForm" class="schedule-form"><label>Название<input name="name" required minlength="2" maxlength="48" placeholder="Например, ночное выключение"></label><label>Действие<select name="action"><option value="start">Запустить сервер</option><option value="stop">Остановить сервер</option><option value="restart">Перезапустить сервер</option></select></label><label>Повторение<select id="scheduleType" name="schedule_type"><option value="once">Один раз</option><option value="daily">Каждый день</option><option value="interval">Через интервал</option></select></label><label id="onceWrap">Дата и время<input id="scheduleDate" type="datetime-local"></label><label id="dailyWrap" hidden>Время<input id="scheduleTime" type="time" value="03:00"></label><label id="intervalWrap" hidden>Интервал (минуты)<input id="scheduleInterval" type="number" min="5" max="10080" value="60"></label><button class="btn primary" type="submit">＋ Добавить расписание</button></form><div class="schedule-list">${asList(rows).map(r=>`<div class="schedule-item"><div class="grow"><b>${esc(r.name)}</b><small>${({start:'Запуск',stop:'Остановка',restart:'Перезапуск'})[r.action]||r.action} · ${({once:'Один раз',daily:'Ежедневно',interval:`Каждые ${r.interval_minutes} мин.`})[r.schedule_type]}<br>Следующий запуск: ${new Date(r.next_run_at).toLocaleString('ru-RU')}</small></div><span class="state ${r.enabled?'on':''}">${r.enabled?'ВКЛ':'ВЫКЛ'}</span><button class="tiny-btn" data-sched-toggle="${r.id}" data-enabled="${r.enabled?0:1}">${r.enabled?'Отключить':'Включить'}</button><button class="tiny-btn red" data-sched-delete="${r.id}">Удалить</button></div>`).join('')||'<div class="empty">Расписаний пока нет.</div>'}</div></section>`;
+async function schedulesPanel(id){const rows=await api(`/api/servers/${id}/schedules`);$('#serverContent').innerHTML=`<section class="card"><div class="card-top"><div><h2>Расписания задач</h2><p class="notice">Автоматический запуск, остановка и перезапуск. Планировщик работает, пока backend запущен.</p></div><span class="eyebrow">SCHEDULER</span></div><form id="scheduleForm" class="schedule-form"><label>Название<input name="name" required minlength="2" maxlength="48" placeholder="Например, ночное выключение"></label><label>Действие<select name="action"><option value="start">Запустить сервер</option><option value="stop">Остановить сервер</option><option value="restart">Перезапустить сервер</option></select></label><label>Повторение<select id="scheduleType" name="schedule_type"><option value="once">Один раз</option><option value="daily">Каждый день</option><option value="interval">Через интервал</option></select></label><label id="onceWrap">Дата и время<input id="scheduleDate" type="datetime-local"></label><label id="dailyWrap" hidden>Время<input id="scheduleTime" type="time" value="03:00"></label><label id="intervalWrap" hidden>Интервал (минуты)<input id="scheduleInterval" type="number" min="5" max="10080" value="60"></label><button class="btn primary" type="submit">＋ Добавить расписание</button></form><div class="schedule-list">${rows.map(r=>`<div class="schedule-item"><div class="grow"><b>${esc(r.name)}</b><small>${({start:'Запуск',stop:'Остановка',restart:'Перезапуск'})[r.action]||r.action} · ${({once:'Один раз',daily:'Ежедневно',interval:`Каждые ${r.interval_minutes} мин.`})[r.schedule_type]}<br>Следующий запуск: ${new Date(r.next_run_at).toLocaleString('ru-RU')}</small></div><span class="state ${r.enabled?'on':''}">${r.enabled?'ВКЛ':'ВЫКЛ'}</span><button class="tiny-btn" data-sched-toggle="${r.id}" data-enabled="${r.enabled?0:1}">${r.enabled?'Отключить':'Включить'}</button><button class="tiny-btn red" data-sched-delete="${r.id}">Удалить</button></div>`).join('')||'<div class="empty">Расписаний пока нет.</div>'}</div></section>`;
  const type=$('#scheduleType');function toggleInputs(){const t=type.value;$('#onceWrap').hidden=t!=='once';$('#dailyWrap').hidden=t!=='daily';$('#intervalWrap').hidden=t!=='interval'}type.onchange=toggleInputs;toggleInputs();$('#scheduleForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),body={name:f.get('name'),action:f.get('action'),schedule_type:f.get('schedule_type')};if(body.schedule_type==='once'){const value=$('#scheduleDate').value;if(!value){toast('Укажите дату и время');return}body.run_at=new Date(value).toISOString()}else if(body.schedule_type==='daily')body.time_of_day=$('#scheduleTime').value;else body.interval_minutes=Number($('#scheduleInterval').value);try{await api(`/api/servers/${id}/schedules`,{method:'POST',body:JSON.stringify(body)});toast('Расписание добавлено');schedulesPanel(id)}catch(e){toast(e.message)}};
  document.querySelectorAll('[data-sched-toggle]').forEach(b=>b.onclick=async()=>{try{await api(`/api/servers/${id}/schedules/${b.dataset.schedToggle}`,{method:'PATCH',body:JSON.stringify({enabled:b.dataset.enabled==='1'})});schedulesPanel(id)}catch(e){toast(e.message)}});document.querySelectorAll('[data-sched-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('Удалить задачу?'))return;try{await api(`/api/servers/${id}/schedules/${b.dataset.schedDelete}`,{method:'DELETE'});schedulesPanel(id)}catch(e){toast(e.message)}})}
 
-async function usersPanel(id){const rows=await api(`/api/servers/${id}/users`);$('#serverContent').innerHTML=`<section class="card"><div class="card-top"><div><h2>Пользователи сервера</h2><p class="notice">Добавляйте зарегистрированные аккаунты GameHost и назначайте права.</p></div><span class="eyebrow">TEAM ACCESS</span></div><form id="inviteForm" class="inline-form"><input name="email" type="email" required placeholder="Email зарегистрированного пользователя"><select name="role"><option value="operator">Оператор</option><option value="viewer">Просмотр</option></select><button class="btn primary">＋ Добавить</button></form>${asList(rows).map(u=>`<div class="file-row"><span><b>${esc(u.username)}</b><small>${esc(u.email)} · ${u.role==='owner'?'Владелец':u.role==='operator'?'Оператор':'Только просмотр'}</small></span>${u.role==='owner'?'<span class="state on push">OWNER</span>':`<button class="tiny-btn red push" data-user-remove="${u.id}">Удалить доступ</button>`}</div>`).join('')}</section><p class="notice">Оператор может управлять сервером и файлами. Просмотр — только читать состояние, файлы, логи и активность. Настройки, расписания, базы и сетевые порты остаются за владельцем.</p>`;$('#inviteForm').onsubmit=async e=>{e.preventDefault();try{await api(`/api/servers/${id}/users`,{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.currentTarget)))});toast('Доступ предоставлен');usersPanel(id)}catch(e){toast(e.message)}};document.querySelectorAll('[data-user-remove]').forEach(b=>b.onclick=async()=>{if(!confirm('Отозвать доступ?'))return;try{await api(`/api/servers/${id}/users/${b.dataset.userRemove}`,{method:'DELETE'});usersPanel(id)}catch(e){toast(e.message)}})}
+async function usersPanel(id){const rows=await api(`/api/servers/${id}/users`);$('#serverContent').innerHTML=`<section class="card"><div class="card-top"><div><h2>Пользователи сервера</h2><p class="notice">Добавляйте зарегистрированные аккаунты GameHost и назначайте права.</p></div><span class="eyebrow">TEAM ACCESS</span></div><form id="inviteForm" class="inline-form"><input name="email" type="email" required placeholder="Email зарегистрированного пользователя"><select name="role"><option value="operator">Оператор</option><option value="viewer">Просмотр</option></select><button class="btn primary">＋ Добавить</button></form>${rows.map(u=>`<div class="file-row"><span><b>${esc(u.username)}</b><small>${esc(u.email)} · ${u.role==='owner'?'Владелец':u.role==='operator'?'Оператор':'Только просмотр'}</small></span>${u.role==='owner'?'<span class="state on push">OWNER</span>':`<button class="tiny-btn red push" data-user-remove="${u.id}">Удалить доступ</button>`}</div>`).join('')}</section><p class="notice">Оператор может управлять сервером и файлами. Просмотр — только читать состояние, файлы, логи и активность. Настройки, расписания, базы и сетевые порты остаются за владельцем.</p>`;$('#inviteForm').onsubmit=async e=>{e.preventDefault();try{await api(`/api/servers/${id}/users`,{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.currentTarget)))});toast('Доступ предоставлен');usersPanel(id)}catch(e){toast(e.message)}};document.querySelectorAll('[data-user-remove]').forEach(b=>b.onclick=async()=>{if(!confirm('Отозвать доступ?'))return;try{await api(`/api/servers/${id}/users/${b.dataset.userRemove}`,{method:'DELETE'});usersPanel(id)}catch(e){toast(e.message)}})}
 
-async function networkPanel(id){const ports=await api(`/api/servers/${id}/network/ports`);$('#serverContent').innerHTML=`<section class="card"><div class="card-top"><div><h2>Сетевые порты</h2><p class="notice">Основной порт Minecraft и дополнительные резервации.</p></div><span class="eyebrow">NETWORK</span></div><form id="portForm" class="inline-form"><select name="protocol"><option value="tcp">TCP</option><option value="udp">UDP</option></select><button class="btn primary">＋ Зарезервировать порт</button></form>${asList(ports).map(p=>`<div class="file-row"><span><b>${p.port}/${p.protocol.toUpperCase()}</b><small>${p.primary?'Основной порт Minecraft':'Дополнительный порт'}</small></span>${p.primary?'<span class="state on push">MAIN</span>':`<button class="tiny-btn red push" data-port-delete="${p.id}">Освободить</button>`}</div>`).join('')}<p class="notice">Резервирование — это запись в панели, а не настройка системного firewall. Для доступа игроков извне потребуется открыть порт на VPS/роутере и настроить правила безопасности.</p></section>`;$('#portForm').onsubmit=async e=>{e.preventDefault();try{const d=await api(`/api/servers/${id}/network/ports`,{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.currentTarget)))});toast(`Порт ${d.port} зарезервирован`);networkPanel(id)}catch(e){toast(e.message)}};document.querySelectorAll('[data-port-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('Освободить порт?'))return;try{await api(`/api/servers/${id}/network/ports/${b.dataset.portDelete}`,{method:'DELETE'});networkPanel(id)}catch(e){toast(e.message)}})}
+async function networkPanel(id){const ports=await api(`/api/servers/${id}/network/ports`);$('#serverContent').innerHTML=`<section class="card"><div class="card-top"><div><h2>Сетевые порты</h2><p class="notice">Основной порт Minecraft и дополнительные резервации.</p></div><span class="eyebrow">NETWORK</span></div><form id="portForm" class="inline-form"><select name="protocol"><option value="tcp">TCP</option><option value="udp">UDP</option></select><button class="btn primary">＋ Зарезервировать порт</button></form>${ports.map(p=>`<div class="file-row"><span><b>${p.port}/${p.protocol.toUpperCase()}</b><small>${p.primary?'Основной порт Minecraft':'Дополнительный порт'}</small></span>${p.primary?'<span class="state on push">MAIN</span>':`<button class="tiny-btn red push" data-port-delete="${p.id}">Освободить</button>`}</div>`).join('')}<p class="notice">Резервирование — это запись в панели, а не настройка системного firewall. Для доступа игроков извне потребуется открыть порт на VPS/роутере и настроить правила безопасности.</p></section>`;$('#portForm').onsubmit=async e=>{e.preventDefault();try{const d=await api(`/api/servers/${id}/network/ports`,{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.currentTarget)))});toast(`Порт ${d.port} зарезервирован`);networkPanel(id)}catch(e){toast(e.message)}};document.querySelectorAll('[data-port-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('Освободить порт?'))return;try{await api(`/api/servers/${id}/network/ports/${b.dataset.portDelete}`,{method:'DELETE'});networkPanel(id)}catch(e){toast(e.message)}})}
 
 async function startupPanel(id){
  const d=await api(`/api/servers/${id}/startup`);
@@ -585,7 +472,7 @@ async function startupPanel(id){
  }));
  $('#startupForm').onsubmit=async e=>{e.preventDefault();const profile=new FormData(e.currentTarget).get('startup_profile');try{await api(`/api/servers/${id}/startup`,{method:'PUT',body:JSON.stringify({startup_profile:profile})});toast(profile==='aikar'?'Профиль Aikar сохранён':'Обычный профиль сохранён');startupPanel(id)}catch(e){toast(e.message)}};
 }
-async function activityPanel(id){const rows=await api(`/api/servers/${id}/activity?limit=200`);const labels={server_started:'Сервер запущен',scheduled_start:'Запуск по расписанию',scheduled_stop:'Остановка по расписанию',scheduled_restart:'Перезапуск по расписанию',schedule_created:'Расписание создано',schedule_deleted:'Расписание удалено',schedule_toggled:'Изменён статус расписания',database_created:'Создана база данных',database_deleted:'Удалена база данных',user_invited:'Добавлен пользователь',user_removed:'Удалён доступ',port_allocated:'Порт зарезервирован',port_released:'Порт освобождён',startup_updated:'Изменён Startup',settings_updated:'Изменены настройки',file_uploaded:'Файл загружен',file_saved:'Файл изменён',file_deleted:'Файл удалён',folder_created:'Создана папка',backup_created:'Создана резервная копия'};$('#serverContent').innerHTML=`<section class="card"><div class="card-top"><h2>Журнал активности</h2><span class="eyebrow">AUDIT LOG</span></div><input class="command-input" id="activityFilter" placeholder="Поиск по событиям…"><div id="activityRows">${asList(rows).map(r=>`<div class="file-row activity-row"><span><b>${esc(labels[r.action]||r.action)}</b><small>${esc(r.actor)} · ${esc(r.details)}</small></span><time class="push muted">${new Date(r.created_at).toLocaleString('ru-RU')}</time></div>`).join('')||'<div class="empty">Событий пока нет.</div>'}</div></section>`;$('#activityFilter').oninput=()=>{const q=$('#activityFilter').value.toLowerCase();document.querySelectorAll('.activity-row').forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(q))}}
+async function activityPanel(id){const rows=await api(`/api/servers/${id}/activity?limit=200`);const labels={server_started:'Сервер запущен',scheduled_start:'Запуск по расписанию',scheduled_stop:'Остановка по расписанию',scheduled_restart:'Перезапуск по расписанию',schedule_created:'Расписание создано',schedule_deleted:'Расписание удалено',schedule_toggled:'Изменён статус расписания',database_created:'Создана база данных',database_deleted:'Удалена база данных',user_invited:'Добавлен пользователь',user_removed:'Удалён доступ',port_allocated:'Порт зарезервирован',port_released:'Порт освобождён',startup_updated:'Изменён Startup',settings_updated:'Изменены настройки',file_uploaded:'Файл загружен',file_saved:'Файл изменён',file_deleted:'Файл удалён',folder_created:'Создана папка',backup_created:'Создана резервная копия'};$('#serverContent').innerHTML=`<section class="card"><div class="card-top"><h2>Журнал активности</h2><span class="eyebrow">AUDIT LOG</span></div><input class="command-input" id="activityFilter" placeholder="Поиск по событиям…"><div id="activityRows">${rows.map(r=>`<div class="file-row activity-row"><span><b>${esc(labels[r.action]||r.action)}</b><small>${esc(r.actor)} · ${esc(r.details)}</small></span><time class="push muted">${new Date(r.created_at).toLocaleString('ru-RU')}</time></div>`).join('')||'<div class="empty">Событий пока нет.</div>'}</div></section>`;$('#activityFilter').oninput=()=>{const q=$('#activityFilter').value.toLowerCase();document.querySelectorAll('.activity-row').forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(q))}}
 
 async function softwarePanel(id){
  const server=(await api('/api/servers')).find(x=>x.id===id);
@@ -596,13 +483,13 @@ async function softwarePanel(id){
  if($('#installCore'))$('#installCore').onclick=async()=>{try{await api(`/api/servers/${id}/install`,{method:'POST'});toast('Установка запущена');serverPanel(id,'console')}catch(e){toast(e.message)}};
  $('#openConsole').onclick=()=>serverPanel(id,'console');
 }
-async function backupPanel(id){const d=await api(`/api/servers/${id}/backups`);const role=(await api('/api/servers')).find(x=>x.id===id)?.access_role;$('#serverContent').innerHTML=`<section class="card"><div class="card-top"><h2>Резервные копии</h2>${role==='owner'?'<button class="btn primary" id="makeBackup">＋ Создать бэкап</button>':''}</div>${asList(d).map(b=>`<div class="file-row"><span>📦 ${esc(b.filename)}</span><small>${bytes(b.size)} · ${new Date(b.created_at).toLocaleString('ru-RU')}</small><a class="tiny-btn push" href="#" data-backup="${b.id}">Скачать</a></div>`).join('')||'<div class="empty">Резервных копий нет.</div>'}</section>`;
+async function backupPanel(id){const d=await api(`/api/servers/${id}/backups`);const role=(await api('/api/servers')).find(x=>x.id===id)?.access_role;$('#serverContent').innerHTML=`<section class="card"><div class="card-top"><h2>Резервные копии</h2>${role==='owner'?'<button class="btn primary" id="makeBackup">＋ Создать бэкап</button>':''}</div>${d.map(b=>`<div class="file-row"><span>📦 ${esc(b.filename)}</span><small>${bytes(b.size)} · ${new Date(b.created_at).toLocaleString('ru-RU')}</small><a class="tiny-btn push" href="#" data-backup="${b.id}">Скачать</a></div>`).join('')||'<div class="empty">Резервных копий нет.</div>'}</section>`;
  if($('#makeBackup'))$('#makeBackup').onclick=async()=>{try{await api(`/api/servers/${id}/backups`,{method:'POST'});toast('Бэкап создан');backupPanel(id)}catch(e){toast(e.message)}};
  document.querySelectorAll('[data-backup]').forEach(b=>b.onclick=async e=>{e.preventDefault();try{const resp=await fetch(apiUrl(`/api/backups/${b.dataset.backup}/download`),{headers:{Authorization:'Bearer '+token}});if(!resp.ok)throw Error('Ошибка скачивания');const blob=await resp.blob(),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='backup.zip';a.click();URL.revokeObjectURL(a.href)}catch(e){toast(e.message)}});
 }
 async function settingsPanel(id,s){const cfg=await api(`/api/servers/${id}/settings`);$('#serverContent').innerHTML=`<div class="columns"><section class="card"><h2>Общие настройки</h2><form id="settingsForm" class="server-settings-form"><label>Название сервера<input name="name" required minlength="2" maxlength="32" value="${esc(cfg.name)}"></label><button class="btn primary">Сохранить название</button></form><p class="notice">Название сервера сохраняется в панели и применяется ко всем разделам.</p></section><section class="card"><h2>Информация об услуге</h2>${metric('ТАРИФ',esc(s.plan_name),'')}${metric('АВТОПРОДЛЕНИЕ',s.auto_renew?'Включено':'Выключено','Автоматическое списание в local demo не включено')}<div class="file-row">Поддомен <span class="push muted">DNS не подключён</span></div><div class="file-row">Firewall <span class="push muted">Не управляется локальной панелью</span></div><div class="file-row">DDoS-защита <span class="push muted">Нужен внешний узел</span></div></section></div>`;$('#settingsForm').onsubmit=async e=>{e.preventDefault();try{await api(`/api/servers/${id}/settings`,{method:'PATCH',body:JSON.stringify(Object.fromEntries(new FormData(e.currentTarget)))});toast('Настройки сохранены');serverPanel(id,'settings')}catch(e){toast(e.message)}}}
 async function billing(){
- await refreshMe();
+ me=await api('/api/me');
  const [rawTxs,rawInv,rawReq]=await Promise.all([api('/api/billing/transactions').catch(()=>[]),api('/api/billing/invoices').catch(()=>[]),api('/api/billing/topup-requests').catch(()=>[])]);const txs=asList(rawTxs),inv=asList(rawInv),requests=asList(rawReq);
  const statusLabel={pending:'ОЖИДАЕТ ОПЛАТЫ',paid:'ОПЛАЧЕНО',rejected:'ОТКЛОНЕНО'};
  setPage('Биллинг',`${heading('ФИНАНСЫ','Биллинг','Пополнение баланса банковской картой, заявки и история операций.')}<section class="billing-hero"><div class="billing-balance-copy"><div class="eyebrow">ВАШ БАЛАНС GAMEHOST</div><div class="billing-balance-value">${money(me.balance)}</div><p>Средства зачисляются только после подтверждения фактической оплаты администратором.</p></div><div class="billing-balance-art"><span>GH</span><i></i><b>SECURE PAYMENTS</b></div></section>
@@ -627,10 +514,10 @@ async function loyalty(){
  const progressPct=Math.max(0,Math.min(100,Number(d?.progress_percent??0)||0));
  setPage('Ранги и бонусы',`${heading('ПРОГРАММА ЛОЯЛЬНОСТИ','Ваш ранг: '+esc(rankName),'Получайте скидки и кэшбэк за пополнение баланса.')}<section class="card"><div class="metrics metrics-wide">${metric('ОБЩИЕ ПОПОЛНЕНИЯ',money(totalTopups),'За всё время')}${metric('СКИДКА',discountPct+'%','На аренду и продление')}${metric('КЭШБЭК',cashbackPct+'%','Возвращается на баланс')}${metric('СЛЕДУЮЩИЙ РАНГ',esc(nextName||'Максимум'),nextThreshold?`От ${money(Number(nextThreshold))}`:'Вы достигли максимума')}</div><div class="progress"><div style="width:${progressPct}%"></div></div><p class="notice">Прогресс к следующему рангу: ${progressPct}%</p></section>`)
 }
-async function support(){let d=[];try{d=asList(await api('/api/tickets'))}catch{d=[]}setPage('Поддержка',`${heading('ЦЕНТР ПОМОЩИ','Техническая поддержка','Создайте обращение по оплате или работе игрового сервера.','<button class="btn primary" id="newTicket">＋ Новое обращение</button>')}<section class="card">${asList(d).map(t=>`<div class="file-row"><span><b>${esc(t.subject)}</b><small>${esc(t.department)} · ${esc(t.status)} · ${new Date(t.created_at).toLocaleString('ru-RU')}</small></span><button class="tiny-btn push" data-ticket="${t.id}">Открыть</button></div>`).join('')||'<div class="empty">Обращений пока нет.</div>'}</section>`);
+async function support(){let d=[];try{d=asList(await api('/api/tickets'))}catch{d=[]}setPage('Поддержка',`${heading('ЦЕНТР ПОМОЩИ','Техническая поддержка','Создайте обращение по оплате или работе игрового сервера.','<button class="btn primary" id="newTicket">＋ Новое обращение</button>')}<section class="card">${d.map(t=>`<div class="file-row"><span><b>${esc(t.subject)}</b><small>${esc(t.department)} · ${esc(t.status)} · ${new Date(t.created_at).toLocaleString('ru-RU')}</small></span><button class="tiny-btn push" data-ticket="${t.id}">Открыть</button></div>`).join('')||'<div class="empty">Обращений пока нет.</div>'}</section>`);
  $('#newTicket').onclick=()=>ticketModal();document.querySelectorAll('[data-ticket]').forEach(b=>b.onclick=()=>ticketView(b.dataset.ticket));}
 function ticketModal(){const c=$('#content');c.insertAdjacentHTML('beforeend',`<div class="modal-back" id="modal"><form class="modal card" id="ticketForm"><button type="button" class="modal-x" id="close">×</button><h2>Новое обращение</h2><label>Тема<input name="subject" required minlength="4" maxlength="100"></label><label>Отдел<select name="department"><option value="technical">Технический</option><option value="billing">Биллинг</option><option value="other">Другое</option></select></label><label>Сообщение<textarea name="message" required minlength="5" rows="5"></textarea></label><button class="btn primary wide">Отправить</button></form></div>`);$('#close').onclick=()=>$('#modal').remove();$('#ticketForm').onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget));try{await api('/api/tickets',{method:'POST',body:JSON.stringify(f)});$('#modal').remove();toast('Обращение создано');support()}catch(e){toast(e.message)}}}
-async function ticketView(id){const d=await api('/api/tickets/'+id);const msgs=asList(d?.messages).map(m=>`<div class="file-row"><span><b>${esc(m.sender)}</b><small>${esc(m.message)}</small></span></div>`).join('');$('#content').innerHTML=`${heading('ПОДДЕРЖКА',esc(d.ticket.subject),'История переписки')}<section class="card">${msgs}<form id="replyForm"><textarea name="message" required minlength="2" rows="3" placeholder="Ваш ответ"></textarea><button class="btn primary">Ответить</button></form></section>`;$('#replyForm').onsubmit=async e=>{e.preventDefault();try{await api(`/api/tickets/${id}/reply`,{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.currentTarget)))});ticketView(id)}catch(e){toast(e.message)}}}
+async function ticketView(id){const d=await api('/api/tickets/'+id);const msgs=d.messages.map(m=>`<div class="file-row"><span><b>${esc(m.sender)}</b><small>${esc(m.message)}</small></span></div>`).join('');$('#content').innerHTML=`${heading('ПОДДЕРЖКА',esc(d.ticket.subject),'История переписки')}<section class="card">${msgs}<form id="replyForm"><textarea name="message" required minlength="2" rows="3" placeholder="Ваш ответ"></textarea><button class="btn primary">Ответить</button></form></section>`;$('#replyForm').onsubmit=async e=>{e.preventDefault();try{await api(`/api/tickets/${id}/reply`,{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.currentTarget)))});ticketView(id)}catch(e){toast(e.message)}}}
 async function admin(){
  const [rawD,plans,rawPromos,rawPaymentRequests]=await Promise.all([api('/api/admin/overview').catch(()=>({})),getPlans(),api('/api/admin/promos').catch(()=>[]),api('/api/admin/payment-requests').catch(()=>[])]);
  const d=rawD||{};
@@ -649,7 +536,7 @@ async function admin(){
   <label>Код промокода<input name="code" required minlength="3" maxlength="32" placeholder="START-2026" pattern="[A-Za-z0-9_-]+"></label>
   <label>Тип награды<select name="reward_type" id="promoRewardType"><option value="balance">Рубли на баланс</option><option value="server">Бесплатный сервер</option></select></label>
   <label id="promoAmountWrap">Сумма, ₽<input name="reward_amount" type="number" min="1" max="100000" value="500"></label>
-  <label id="promoPlanWrap" hidden>Тариф сервера<select name="reward_plan_id">${asList(plans).map(x=>`<option value="${x.id}">${esc(x.name)} · ${x.ram} GB RAM</option>`).join('')}</select></label>
+  <label id="promoPlanWrap" hidden>Тариф сервера<select name="reward_plan_id">${plans.map(x=>`<option value="${x.id}">${esc(x.name)} · ${x.ram} GB RAM</option>`).join('')}</select></label>
   <label id="promoDaysWrap" hidden>Длительность, дней<input name="reward_days" type="number" min="1" max="365" value="30"></label>
   <label id="promoCoreWrap" hidden>Ядро сервера<select name="reward_core">${coreOptions}</select></label>
   <label id="promoVersionWrap" hidden>Версия Minecraft<select name="reward_version">${versionOptions}</select></label>

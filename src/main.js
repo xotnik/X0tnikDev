@@ -26,6 +26,8 @@ const material = (c, r = .62) => new THREE.MeshStandardMaterial({ color: c, roug
 const fighters = []; let running = false, paused = false, mode = 'bots', shake = 0, last = performance.now(), accumulator = 0;
 let floorBody = null, network = null, myNetId = null, roomCode = '', remotePlayers = new Map(), sendTimer = 0;
 const keys = Object.create(null);
+let arenaType = 'city', arenaHalfX = 7, arenaHalfZ = 7;
+const movingScenery = [], spinningWheels = [];
 
 function clearSceneObjects() {
   for (const f of fighters) { for (const b of f.bodies) world.removeBody(b); scene.remove(f.visual); }
@@ -35,16 +37,102 @@ function clearSceneObjects() {
   for (const o of [...scene.children]) if (o.userData.arena) scene.remove(o);
 }
 function addArena(type = 'city') {
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(14, .65, 14), material(type === 'neon' ? 0x252849 : 0x343b4b));
-  deck.position.y = -.5; deck.receiveShadow = true; deck.userData.arena = true; scene.add(deck);
-  const top = new THREE.Mesh(new THREE.PlaneGeometry(13.7, 13.7), material(type === 'neon' ? 0x393d78 : 0x596273, .92));
-  top.rotation.x = -Math.PI / 2; top.position.y = -.16; top.receiveShadow = true; top.userData.arena = true; scene.add(top);
-  const edgeMat = material(type === 'neon' ? 0x54eaff : 0xffb52e, .3);
-  for (let i = 0; i < 4; i++) { const rail = new THREE.Mesh(new THREE.BoxGeometry(14, .13, .13), edgeMat); rail.position.set(0, .04, i < 2 ? (i === 0 ? -7 : 7) : 0); if (i >= 2) { rail.rotation.y = Math.PI / 2; rail.position.set(i === 2 ? -7 : 7, .04, 0); } rail.userData.arena = true; scene.add(rail); }
-  if (type === 'city') {
+  arenaType = type; movingScenery.length = 0; spinningWheels.length = 0;
+  const isVehicle = type === 'car' || type === 'train';
+  arenaHalfX = type === 'car' ? 5.8 : type === 'train' ? 6.2 : 7;
+  arenaHalfZ = type === 'car' ? 3.35 : type === 'train' ? 3.0 : 7;
+  const deckW = arenaHalfX * 2, deckD = arenaHalfZ * 2;
+  const deckColor = type === 'neon' ? 0x252849 : type === 'car' ? 0x3d4653 : type === 'train' ? 0x343c4b : 0x343b4b;
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(deckW, .65, deckD), material(deckColor));
+  deck.position.y = isVehicle ? .05 : -.5; deck.receiveShadow = true; deck.userData.arena = true; scene.add(deck);
+  const top = new THREE.Mesh(new THREE.PlaneGeometry(deckW - .3, deckD - .3), material(type === 'neon' ? 0x393d78 : 0x596273, .92));
+  top.rotation.x = -Math.PI / 2; top.position.y = isVehicle ? .38 : -.16; top.receiveShadow = true; top.userData.arena = true; scene.add(top);
+  const railMat = material(type === 'neon' ? 0x54eaff : 0xffb52e, .3);
+  const railY = isVehicle ? .48 : .04;
+  for (let i = 0; i < 4; i++) {
+    const alongX = i < 2, length = alongX ? deckW : deckD;
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(alongX ? length : .13, .13, alongX ? .13 : length), railMat);
+    rail.position.set(alongX ? 0 : (i === 2 ? -arenaHalfX : arenaHalfX), railY, alongX ? (i === 0 ? -arenaHalfZ : arenaHalfZ) : 0);
+    rail.userData.arena = true; scene.add(rail);
+  }
+  if (type === 'car' || type === 'train') {
+    // The fighting platform is the roof/deck of a moving vehicle.
+    const vehicle = new THREE.Group(); vehicle.userData.arena = true; scene.add(vehicle);
+    const bodyMat = material(type === 'car' ? 0xd94a36 : 0x287caa, .42);
+    const darkMat = material(0x202633, .55), glassMat = new THREE.MeshStandardMaterial({ color: 0x8fd8ed, roughness: .18, metalness: .25 });
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(deckW + .55, .72, deckD + .45), bodyMat);
+    chassis.position.y = -.62; chassis.castShadow = true; vehicle.add(chassis);
+    if (type === 'car') {
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.25, 2.25), bodyMat);
+      cab.position.set(0, -.02, -1.75); cab.castShadow = true; vehicle.add(cab);
+      const windshield = new THREE.Mesh(new THREE.BoxGeometry(2.85, .72, .08), glassMat);
+      windshield.position.set(0, .12, -.59); vehicle.add(windshield);
+      for (const x of [-1.25, 1.25]) {
+        const sideWindow = new THREE.Mesh(new THREE.BoxGeometry(.08, .68, 1.35), glassMat);
+        sideWindow.position.set(x, .1, -1.75); vehicle.add(sideWindow);
+      }
+      for (const x of [-arenaHalfX + .25, arenaHalfX - .25]) for (const z of [-2.25, 2.25]) {
+        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(.68, .68, .34, 18), darkMat);
+        wheel.rotation.z = Math.PI / 2; wheel.position.set(x, -.75, z); wheel.castShadow = true; vehicle.add(wheel); spinningWheels.push(wheel);
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(.25, .25, .36, 12), material(0xaeb8c8, .3));
+        hub.rotation.z = Math.PI / 2; hub.position.copy(wheel.position); vehicle.add(hub); spinningWheels.push(hub);
+      }
+      const bumper = new THREE.Mesh(new THREE.BoxGeometry(3.8, .22, .25), darkMat); bumper.position.set(0, -.65, -3.6); vehicle.add(bumper);
+    } else {
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(deckW + .2, .25, deckD + .2), material(0x3b91b8));
+      roof.position.y = .34; vehicle.add(roof);
+      for (const side of [-1, 1]) {
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(.08, .42, deckD - .2), material(0xf0c64c));
+        stripe.position.set(side * (arenaHalfX - .08), -.1, 0); vehicle.add(stripe);
+      }
+      // Train front and connected carriages make the location read as a moving train.
+      const nose = new THREE.Mesh(new THREE.BoxGeometry(deckW * .55, .9, .8), bodyMat);
+      nose.position.set(0, -.45, -deckD / 2 - .25); vehicle.add(nose);
+      for (const z of [-deckD / 2 + .6, deckD / 2 - .6]) for (const x of [-4.4, -2.2, 0, 2.2, 4.4]) {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(1.15, .48, .06), glassMat);
+        win.position.set(x, -.12, z); vehicle.add(win);
+      }
+    }
+    // Road/rail bed below the vehicle.
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 110), material(0x242a36));
+    ground.rotation.x = -Math.PI / 2; ground.position.set(0, -2.25, -18); ground.userData.arena = true; scene.add(ground);
+    if (type === 'car') {
+      for (const x of [-1.5, 1.5]) {
+        const line = new THREE.Mesh(new THREE.BoxGeometry(.12, .025, 100), material(0xf3c85a));
+        line.position.set(x, -2.22, -18); line.userData.arena = true; scene.add(line);
+      }
+    } else {
+      for (const x of [-1.1, 1.1]) {
+        const track = new THREE.Mesh(new THREE.BoxGeometry(.18, .15, 100), material(0x9aa3af));
+        track.position.set(x, -2.1, -18); track.userData.arena = true; scene.add(track);
+      }
+    }
+    // Repeating city blocks scroll in the opposite direction to simulate forward travel.
+    for (let i = 0; i < 18; i++) {
+      const h = 4 + Math.random() * 13, w = 2.5 + Math.random() * 4;
+      const block = new THREE.Group(); block.userData.scroll = true; block.userData.arena = true;
+      const building = new THREE.Mesh(new THREE.BoxGeometry(w, h, 3 + Math.random() * 3), material([0x46536a, 0x596276, 0x39465b, 0x68758a][i % 4]));
+      building.position.y = h / 2 - 1; building.castShadow = true; block.add(building);
+      for (let row = 0; row < Math.floor(h / 2); row++) for (let col = 0; col < Math.max(1, Math.floor(w / 1.2)); col++) {
+        const windowMesh = new THREE.Mesh(new THREE.BoxGeometry(.35, .45, .04), material(0xffd88a, .3));
+        windowMesh.position.set(-w / 2 + .6 + col * 1.1, -h / 2 + 1.2 + row * 1.7, 1.55); block.add(windowMesh);
+      }
+      block.position.set((Math.random() < .5 ? -1 : 1) * (9 + Math.random() * 9), 0, -50 + i * 6.5);
+      scene.add(block); movingScenery.push(block);
+    }
+  } else if (type === 'city') {
     for (let i = 0; i < 20; i++) { const h = 2 + Math.random() * 8, w = 1.5 + Math.random() * 2; const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), material(i % 2 ? 0x414b61 : 0x596276)); b.position.set((Math.random() - .5) * 42, h / 2 - 1, -14 - Math.random() * 20); b.receiveShadow = true; b.userData.arena = true; scene.add(b); }
-  } else { const grid = new THREE.GridHelper(40, 40, 0x5bcbff, 0x414c99); grid.position.y = -.1; grid.userData.arena = true; scene.add(grid); }
-  floorBody = new CANNON.Body({ mass: 0, material: floorMat, shape: new CANNON.Box(new CANNON.Vec3(7, .325, 7)), position: new CANNON.Vec3(0, -.5, 0) }); world.addBody(floorBody);
+  } else if (type === 'neon') {
+    const grid = new THREE.GridHelper(40, 40, 0x5bcbff, 0x414c99); grid.position.y = -.1; grid.userData.arena = true; scene.add(grid);
+  } else if (type === 'crane') {
+    const towerMat = material(0xe7a52e);
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(.35, 15, .35), towerMat); tower.position.set(8, 7, -4); tower.userData.arena = true; scene.add(tower);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(13, .3, .3), towerMat); beam.position.set(2, 14.5, -4); beam.userData.arena = true; scene.add(beam);
+    const hook = new THREE.Mesh(new THREE.BoxGeometry(.12, 3, .12), material(0x303744)); hook.position.set(4, 12.8, -4); hook.userData.arena = true; scene.add(hook);
+  }
+  const floorY = isVehicle ? .05 : -.5;
+  floorBody = new CANNON.Body({ mass: 0, material: floorMat, shape: new CANNON.Box(new CANNON.Vec3(arenaHalfX, .325, arenaHalfZ)), position: new CANNON.Vec3(0, floorY, 0) });
+  world.addBody(floorBody);
 }
 function makePart(parent, name, color, geo, body, local = null) {
   const mesh = new THREE.Mesh(geo, material(color)); mesh.castShadow = true; mesh.receiveShadow = true;
@@ -53,26 +141,55 @@ function makePart(parent, name, color, geo, body, local = null) {
 function makeFighter(name, color, x, z, isPlayer = false, remote = false) {
   const visual = new THREE.Group(); scene.add(visual);
   const bodies = [], parts = [];
-  const addBody = (shape, mass, pos, opts = {}) => { const b = new CANNON.Body({ mass, material: fighterMat, position: new CANNON.Vec3(...pos), linearDamping: opts.linearDamping ?? .48, angularDamping: opts.angularDamping ?? .91 }); b.addShape(shape); b.allowSleep = false; world.addBody(b); bodies.push(b); return b; };
-  const torso = addBody(new CANNON.Box(new CANNON.Vec3(.34, .43, .25)), 4.2, [x, 1.25, z], { angularDamping: .97 });
-  parts.push(makePart(visual, 'torso', color, new THREE.CapsuleGeometry(.34, .48, 5, 10), torso));
-  const head = addBody(new CANNON.Sphere(.29), .9, [x, 1.95, z]); parts.push(makePart(visual, 'head', 0xffd8b8, new THREE.SphereGeometry(.29, 18, 14), head));
-  const arms = [], legs = [];
+  const spawnY = arenaType === 'car' || arenaType === 'train' ? .875 : .325;
+  const addBody = (shape, mass, pos, opts = {}) => {
+    const b = new CANNON.Body({ mass, material: fighterMat, position: new CANNON.Vec3(...pos), linearDamping: opts.linearDamping ?? .42, angularDamping: opts.angularDamping ?? .88 });
+    b.addShape(shape); b.allowSleep = false; world.addBody(b); bodies.push(b); return b;
+  };
+  const torso = addBody(new CANNON.Box(new CANNON.Vec3(.34, .40, .23)), 4.2, [x, spawnY + .92, z], { angularDamping: .94 });
+  parts.push(makePart(visual, 'torso', color, new THREE.CapsuleGeometry(.34, .42, 6, 12), torso));
+  const head = addBody(new CANNON.Sphere(.285), .85, [x, spawnY + 1.62, z]);
+  parts.push(makePart(visual, 'head', 0xffd8b8, new THREE.SphereGeometry(.285, 20, 16), head));
+  const arms = [], forearms = [], hands = [], legs = [], shins = [], feet = [];
+  const joints = [];
+  const joint = (a, b, pivotA, pivotB, maxForce = 26000) => {
+    const c = new CANNON.PointToPointConstraint(a, new CANNON.Vec3(...pivotA), b, new CANNON.Vec3(...pivotB), maxForce);
+    world.addConstraint(c); joints.push(c); return c;
+  };
+  joint(torso, head, [0, .39, 0], [0, -.22, 0], 45000);
   for (const side of [-1, 1]) {
-    const arm = addBody(new CANNON.Box(new CANNON.Vec3(.34, .115, .13)), .75, [x + side * .62, 1.35, z]);
-    const armGeo = new THREE.CapsuleGeometry(.12, .46, 4, 8); armGeo.rotateZ(Math.PI / 2); const armMesh = makePart(visual, side < 0 ? 'leftArm' : 'rightArm', color, armGeo, arm); parts.push(armMesh); arms.push(arm);
-    const leg = addBody(new CANNON.Box(new CANNON.Vec3(.145, .32, .16)), 1.15, [x + side * .19, .66, z]);
-    legs.push(leg); parts.push(makePart(visual, side < 0 ? 'leftLeg' : 'rightLeg', color, new THREE.CapsuleGeometry(.145, .34, 4, 8), leg));
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(.145, 12, 10), material(0xffd8b8)); hand.castShadow = true; armMesh.mesh.add(hand); hand.position.x = side * .31;
-    const foot = new THREE.Mesh(new THREE.SphereGeometry(.16, 12, 10), material(0xffd8b8)); foot.castShadow = true; parts[parts.length - 1].mesh.add(foot); foot.position.y = -.27;
+    // Relaxed arms hang beside the body instead of forming a T-pose.
+    const upper = addBody(new CANNON.Box(new CANNON.Vec3(.13, .25, .14)), .72, [x + side * .43, spawnY + .89, z]);
+    const upperGeo = new THREE.CapsuleGeometry(.125, .30, 5, 10);
+    parts.push(makePart(visual, side < 0 ? 'leftUpperArm' : 'rightUpperArm', color, upperGeo, upper)); arms.push(upper);
+    joint(torso, upper, [side * .29, .22, 0], [0, .25, 0], 18000);
+    const lower = addBody(new CANNON.Box(new CANNON.Vec3(.115, .23, .12)), .55, [x + side * .47, spawnY + .41, z + .015]);
+    parts.push(makePart(visual, side < 0 ? 'leftForearm' : 'rightForearm', color, new THREE.CapsuleGeometry(.112, .29, 5, 10), lower)); forearms.push(lower);
+    joint(upper, lower, [0, -.22, 0], [0, .21, 0], 13000);
+    const hand = addBody(new CANNON.Sphere(.135), .22, [x + side * .48, spawnY + .21, z + .04]);
+    parts.push(makePart(visual, side < 0 ? 'leftHand' : 'rightHand', 0xffd8b8, new THREE.SphereGeometry(.135, 14, 12), hand)); hands.push(hand);
+    joint(lower, hand, [0, -.20, 0], [0, 0, 0], 9000);
+
+    const thigh = addBody(new CANNON.Box(new CANNON.Vec3(.155, .27, .16)), 1.05, [x + side * .18, spawnY + .35, z]);
+    parts.push(makePart(visual, side < 0 ? 'leftThigh' : 'rightThigh', color, new THREE.CapsuleGeometry(.15, .30, 5, 10), thigh)); legs.push(thigh);
+    joint(torso, thigh, [side * .17, -.34, 0], [0, .23, 0], 24000);
+    const shin = addBody(new CANNON.Box(new CANNON.Vec3(.13, .25, .14)), .72, [x + side * .18, spawnY - .15, z + .015]);
+    parts.push(makePart(visual, side < 0 ? 'leftShin' : 'rightShin', color, new THREE.CapsuleGeometry(.125, .29, 5, 10), shin)); shins.push(shin);
+    joint(thigh, shin, [0, -.23, 0], [0, .21, 0], 15000);
+    const foot = addBody(new CANNON.Box(new CANNON.Vec3(.15, .105, .24)), .32, [x + side * .18, spawnY - .40, z + .105]);
+    parts.push(makePart(visual, side < 0 ? 'leftFoot' : 'rightFoot', 0xffd8b8, new THREE.BoxGeometry(.30, .20, .48), foot)); feet.push(foot);
+    joint(shin, foot, [0, -.22, 0], [0, .02, -.10], 11000);
   }
-  // Soft, limited joints make every limb a separate physical body.
-  const joint = (a, b, pivotA, pivotB, maxForce = 1e6) => { const c = new CANNON.PointToPointConstraint(a, new CANNON.Vec3(...pivotA), b, new CANNON.Vec3(...pivotB), maxForce); world.addConstraint(c); return c; };
-  const joints = [joint(torso, head, [0, .43, 0], [0, -.25, 0]), joint(torso, arms[0], [-.29, .15, 0], [.28, 0, 0]), joint(torso, arms[1], [.29, .15, 0], [-.28, 0, 0]), joint(torso, legs[0], [-.17, -.36, 0], [0, .28, 0]), joint(torso, legs[1], [.17, -.36, 0], [0, .28, 0])];
   const eyes = new THREE.Group(); const eyeMat = new THREE.MeshBasicMaterial({ color: 0x20212a });
-  for (const s of [-1, 1]) { const eye = new THREE.Mesh(new THREE.SphereGeometry(.035, 8, 8), eyeMat); eye.position.set(s * .105, .035, .255); eyes.add(eye); }
+  for (const side of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(.034, 10, 8), eyeMat);
+    eye.position.set(side * .105, .035, .255); eyes.add(eye);
+  }
   const headPart = parts.find(p => p.name === 'head'); headPart.mesh.add(eyes);
-  const f = { name, color, visual, bodies, parts, torso, head, arms, legs, joints, isPlayer, remote, alive: true, grab: false, grabJoint: null, attack: 0, aiTimer: 0, walk: 0, lastSent: 0 };
+  // Small nose gives the face a readable forward direction.
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(.045, 10, 8), material(0xffbda8));
+  nose.position.set(0, -.035, .28); headPart.mesh.add(nose);
+  const f = { name, color, visual, bodies, parts, torso, head, arms, forearms, hands, legs, shins, feet, joints, isPlayer, remote, alive: true, grab: false, grabJoint: null, attack: 0, aiTimer: 0, walk: 0, lastSent: 0 };
   fighters.push(f); return f;
 }
 function destroyFighter(f) { if (!f.alive) return; f.alive = false; for (const b of f.bodies) world.removeBody(b); for (const j of f.joints) world.removeConstraint(j); if (f.grabJoint) world.removeConstraint(f.grabJoint); f.visual.visible = false; }
@@ -81,7 +198,7 @@ function startGame(selectedMode = 'bots') {
   if (selectedMode !== 'online') disconnectNetwork(); clearGame(); mode = selectedMode; addArena($('#arena').value);
   makeFighter('ТЫ', palette[0], 0, 2, true);
   if (mode === 'local') makeFighter('ИГРОК 2', palette[1], -2, -1, true);
-  else if (mode === 'bots') { const count = Number($('#botCount').value); for (let i = 0; i < count; i++) { const a = i / count * Math.PI * 2; makeFighter(['БУЛКА', 'ЖЕЛЕЙКА', 'БАНАН', 'КОТЛЕТА', 'ПОНЧИК'][i % 5], palette[(i + 1) % palette.length], Math.cos(a) * 4, Math.sin(a) * 4); } }
+  else if (mode === 'bots') { const count = Number($('#botCount').value); for (let i = 0; i < count; i++) { const a = i / count * Math.PI * 2; const radius = (arenaType === 'car' || arenaType === 'train') ? 2.05 : 4; makeFighter(['БУЛКА', 'ЖЕЛЕЙКА', 'БАНАН', 'КОТЛЕТА', 'ПОНЧИК'][i % 5], palette[(i + 1) % palette.length], Math.cos(a) * radius, Math.sin(a) * radius); } }
   running = true; paused = false; $('#menu').classList.add('hidden'); $('#pauseScreen').classList.add('hidden'); $('#hud').classList.remove('hidden'); $('#result').classList.add('hidden'); $('#hint').textContent = mode === 'local' ? 'ИГРОК 1: WASD / E / F • ИГРОК 2: СТРЕЛКИ / ENTER / SHIFT' : mode === 'online' ? `КОМНАТА ${roomCode} • ОЖИДАНИЕ ИГРОКОВ` : 'ВЫБРОСЬ ВСЕХ С АРЕНЫ!';
 }
 function endGame(title) { running = false; $('#resultTitle').textContent = title; $('#result').classList.remove('hidden'); }
@@ -92,7 +209,7 @@ function tryGrab(f, held) {
   f.grab = true; if (f.grabJoint) return;
   let best = null, bestD = 1.45;
   for (const other of fighters) { if (other === f || !other.alive) continue; const d = f.torso.position.distanceTo(other.torso.position); if (d < bestD) { bestD = d; best = other; } }
-  if (best) { const hand = f.arms[1]; const anchor = new CANNON.Vec3(0, 0, 0); f.grabJoint = new CANNON.PointToPointConstraint(hand, new CANNON.Vec3(.3, 0, 0), best.torso, anchor, 4500); world.addConstraint(f.grabJoint); }
+  if (best) { const hand = f.hands[1]; const anchor = new CANNON.Vec3(0, 0, 0); f.grabJoint = new CANNON.PointToPointConstraint(hand, new CANNON.Vec3(0, 0, 0), best.torso, anchor, 4500); world.addConstraint(f.grabJoint); }
 }
 function controlsFor(f, second = false) {
   if (second) return { x: (+!!keys.ArrowRight) - (+!!keys.ArrowLeft), z: (+!!keys.ArrowDown) - (+!!keys.ArrowUp), jump: !!keys.Numpad0, hit: !!keys.ShiftRight, grab: !!keys.Enter };
@@ -109,7 +226,7 @@ function updateFighter(f, dt) {
   for (const b of f.bodies) { b.angularVelocity.scale(b === f.torso ? .91 : .94, b.angularVelocity); }
   const q = f.torso.quaternion; const up = new CANNON.Vec3(0, 1, 0); const currentUp = new CANNON.Vec3(0, 1, 0); q.vmult(currentUp, currentUp);
   const axis = currentUp.cross(up); f.torso.applyTorque(new CANNON.Vec3(axis.x * 13 - f.torso.angularVelocity.x * 3.2, -f.torso.angularVelocity.y * 1.2, axis.z * 13 - f.torso.angularVelocity.z * 3.2));
-  if (Math.abs(f.torso.position.x) > 7.6 || Math.abs(f.torso.position.z) > 7.6 || f.torso.position.y < -3) destroyFighter(f);
+  if (Math.abs(f.torso.position.x) > arenaHalfX + .6 || Math.abs(f.torso.position.z) > arenaHalfZ + .6 || f.torso.position.y < -3) destroyFighter(f);
 }
 function syncVisuals() {
   for (const f of fighters) { if (!f.alive) continue; for (const p of f.parts) { p.mesh.position.set(p.body.position.x, p.body.position.y, p.body.position.z); p.mesh.quaternion.set(p.body.quaternion.x, p.body.quaternion.y, p.body.quaternion.z, p.body.quaternion.w); } }
@@ -142,8 +259,13 @@ function loop(now) {
     if (mode === 'local' && fighters.filter(f => f.alive).length <= 1) endGame(`${fighters.find(f => f.alive)?.name || 'НИКТО'} ПОБЕДИЛ!`);
   }
   const player = fighters.find(f => f.isPlayer && f.name === 'ТЫ') || fighters.find(f => f.isPlayer);
-  if (player && running) { const p = player.torso.position; const target = new THREE.Vector3(p.x * .28, 10.5 + p.y * .12, 19 + p.z * .28); camera.position.lerp(target, .055); camera.lookAt(p.x * .28, .35 + p.y * .12, p.z * .28); }
-  if (shake > 0) shake = Math.max(0, shake - frame); renderer.render(scene, camera);
+  if (player && running) { const p = player.torso.position; const target = new THREE.Vector3(p.x * .28, (arenaType === 'car' || arenaType === 'train' ? 11.5 : 10.5) + p.y * .12, (arenaType === 'car' || arenaType === 'train' ? 16 : 19) + p.z * .28); camera.position.lerp(target, .055); camera.lookAt(p.x * .28, (arenaType === 'car' || arenaType === 'train' ? .8 : .35) + p.y * .12, p.z * .28); }
+  if (shake > 0) shake = Math.max(0, shake - frame);
+  if (running && !paused && (arenaType === 'car' || arenaType === 'train')) {
+    for (const block of movingScenery) { block.position.z += frame * (arenaType === 'car' ? 15 : 11); if (block.position.z > 18) block.position.z = -95 - Math.random() * 12; }
+    for (const wheel of spinningWheels) wheel.rotation.x += frame * 5;
+  }
+  renderer.render(scene, camera);
 }
 function resize() { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); }
 addEventListener('resize', resize); resize();

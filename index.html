@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+  <meta name="theme-color" content="#10121b"><meta name="description" content="JELLY BRAWL — физическая аркадная драка на арене.">
+  <title>JELLY BRAWL — Physics Party Fighter</title>
+</head>
+<body>
+  <div id="app">
+    <canvas id="game"></canvas>
+    <section id="menu" class="screen">
+      <div class="brand"><span class="eyebrow">PHYSICS PARTY FIGHTER</span><h1>JELLY<span> BRAWL</span></h1><p>ДЕРИСЬ. ХВАТАЙ. ВЫБРАСЫВАЙ.</p></div>
+      <div class="menu-card">
+        <h2>Готов к замесу?</h2><p class="muted">Выбери режим и отправляй соперников за борт.</p>
+        <button id="bots" class="primary">ИГРАТЬ С БОТАМИ <b>→</b></button>
+        <button id="local" class="secondary">ЛОКАЛЬНО НА ДВОИХ</button>
+        <div class="online-fields"><label>НИКНЕЙМ<input id="playerName" maxlength="16" placeholder="Игрок" value="Игрок"></label><label>КОД КОМНАТЫ<input id="roomCode" maxlength="8" placeholder="ПУСТО = СОЗДАТЬ"></label></div>
+        <button id="online" class="secondary online">ОНЛАЙН 2–8 ИГРОКОВ <small>ROOM BETA</small></button>
+        <div class="settings">
+          <label>БОТЫ<select id="botCount"><option value="2">2 соперника</option><option value="3" selected>3 соперника</option><option value="5">5 соперников</option></select></label>
+          <label>АРЕНА<select id="arena"><option value="city">Крыша города</option><option value="neon">Неоновая площадка</option></select></label>
+        </div>
+      </div>
+      <div class="controls"><span>WASD — ДВИЖЕНИЕ</span><span>SPACE — ПРЫЖОК</span><span>E — ХВАТАТЬ</span><span>F — УДАР</span></div>
+      <div class="version">EARLY ACCESS · BUILD 0.2</div>
+    </section>
+    <div id="hud" class="hud hidden"><div class="hud-top"><div class="logo-small">JELLY BRAWL</div><div id="round">РАУНД 01</div><button id="pause">Ⅱ</button></div><div id="hint">ВЫБРОСЬ ВСЕХ С АРЕНЫ!</div>
+      <div id="result" class="result hidden"><h2 id="resultTitle">ПОБЕДА!</h2><button id="again" class="primary">ЕЩЁ РАЗ</button><button id="home" class="secondary">В МЕНЮ</button></div>
+    </div>
+    <div id="pauseScreen" class="screen hidden"><div class="menu-card"><h2>ПАУЗА</h2><button id="resume" class="primary">ПРОДОЛЖИТЬ</button><button id="quit" class="secondary">В МЕНЮ</button></div></div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

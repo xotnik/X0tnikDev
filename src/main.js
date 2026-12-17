@@ -143,10 +143,10 @@ function makeFighter(name, color, x, z, isPlayer = false, remote = false) {
   const bodies = [], parts = [];
   const spawnY = arenaType === 'car' || arenaType === 'train' ? .875 : .325;
   const addBody = (shape, mass, pos, opts = {}) => {
-    const b = new CANNON.Body({ mass, material: fighterMat, position: new CANNON.Vec3(...pos), linearDamping: opts.linearDamping ?? .42, angularDamping: opts.angularDamping ?? .88 });
+    const b = new CANNON.Body({ mass, material: fighterMat, position: new CANNON.Vec3(...pos), linearDamping: opts.linearDamping ?? .18, angularDamping: opts.angularDamping ?? .08 });
     b.addShape(shape); b.allowSleep = false; world.addBody(b); bodies.push(b); return b;
   };
-  const torso = addBody(new CANNON.Box(new CANNON.Vec3(.34, .40, .23)), 4.2, [x, spawnY + .92, z], { angularDamping: .94 });
+  const torso = addBody(new CANNON.Box(new CANNON.Vec3(.34, .40, .23)), 4.2, [x, spawnY + .92, z], { angularDamping: .07 });
   parts.push(makePart(visual, 'torso', color, new THREE.CapsuleGeometry(.34, .42, 6, 12), torso));
   const head = addBody(new CANNON.Sphere(.285), .85, [x, spawnY + 1.62, z]);
   parts.push(makePart(visual, 'head', 0xffd8b8, new THREE.SphereGeometry(.285, 20, 16), head));
@@ -154,6 +154,7 @@ function makeFighter(name, color, x, z, isPlayer = false, remote = false) {
   const joints = [];
   const joint = (a, b, pivotA, pivotB, maxForce = 26000) => {
     const c = new CANNON.PointToPointConstraint(a, new CANNON.Vec3(...pivotA), b, new CANNON.Vec3(...pivotB), maxForce);
+    c.collideConnected = false;
     world.addConstraint(c); joints.push(c); return c;
   };
   joint(torso, head, [0, .39, 0], [0, -.22, 0], 45000);
@@ -189,7 +190,7 @@ function makeFighter(name, color, x, z, isPlayer = false, remote = false) {
   // Small nose gives the face a readable forward direction.
   const nose = new THREE.Mesh(new THREE.SphereGeometry(.045, 10, 8), material(0xffbda8));
   nose.position.set(0, -.035, .28); headPart.mesh.add(nose);
-  const f = { name, color, visual, bodies, parts, torso, head, arms, forearms, hands, legs, shins, feet, joints, isPlayer, remote, alive: true, grab: false, grabJoint: null, attack: 0, aiTimer: 0, walk: 0, lastSent: 0 };
+  const f = { name, color, visual, bodies, parts, torso, head, arms, forearms, hands, legs, shins, feet, joints, isPlayer, remote, alive: true, grab: false, grabJoint: null, attack: 0, knockdown: 0, aiTimer: 0, walk: 0, lastSent: 0 };
   fighters.push(f); return f;
 }
 function destroyFighter(f) { if (!f.alive) return; f.alive = false; for (const b of f.bodies) world.removeBody(b); for (const j of f.joints) world.removeConstraint(j); if (f.grabJoint) world.removeConstraint(f.grabJoint); f.visual.visible = false; }
@@ -202,7 +203,13 @@ function startGame(selectedMode = 'bots') {
   running = true; paused = false; $('#menu').classList.add('hidden'); $('#pauseScreen').classList.add('hidden'); $('#hud').classList.remove('hidden'); $('#result').classList.add('hidden'); $('#hint').textContent = mode === 'local' ? 'ИГРОК 1: WASD / E / F • ИГРОК 2: СТРЕЛКИ / ENTER / SHIFT' : mode === 'online' ? `КОМНАТА ${roomCode} • ОЖИДАНИЕ ИГРОКОВ` : 'ВЫБРОСЬ ВСЕХ С АРЕНЫ!';
 }
 function endGame(title) { running = false; $('#resultTitle').textContent = title; $('#result').classList.remove('hidden'); }
-function applyHit(f, dx, dz, power = 9) { if (!f?.alive) return; f.torso.applyImpulse(new CANNON.Vec3(dx * power, 3.2, dz * power), f.torso.position); for (const b of f.bodies) b.angularVelocity.scale(.65, b.angularVelocity); shake = .15; }
+function applyHit(f, dx, dz, power = 9) {
+  if (!f?.alive) return;
+  f.knockdown = Math.max(f.knockdown || 0, .72);
+  f.torso.applyImpulse(new CANNON.Vec3(dx * power, 3.2, dz * power), f.torso.position);
+  for (const b of f.bodies) b.angularVelocity.scale(.82, b.angularVelocity);
+  shake = .15;
+}
 function attack(f) { if (f.attack > 0 || !f.alive) return; f.attack = .55; for (const other of fighters) { if (other === f || !other.alive) continue; const dx = other.torso.position.x - f.torso.position.x, dz = other.torso.position.z - f.torso.position.z, d = Math.hypot(dx, dz); if (d < 1.65) applyHit(other, dx / (d || 1), dz / (d || 1), f.grab ? 15 : 10); } }
 function tryGrab(f, held) {
   if (!held) { if (f.grabJoint) { world.removeConstraint(f.grabJoint); f.grabJoint = null; } f.grab = false; return; }
@@ -215,17 +222,72 @@ function controlsFor(f, second = false) {
   if (second) return { x: (+!!keys.ArrowRight) - (+!!keys.ArrowLeft), z: (+!!keys.ArrowDown) - (+!!keys.ArrowUp), jump: !!keys.Numpad0, hit: !!keys.ShiftRight, grab: !!keys.Enter };
   return { x: (+!!keys.KeyD) - (+!!keys.KeyA), z: (+!!keys.KeyS) - (+!!keys.KeyW), jump: !!keys.Space, hit: !!keys.KeyF, grab: !!keys.KeyE };
 }
+// PD angular servo: Cannon damping is a *loss* coefficient, so keep it low.
+// This motor restores an upright local Y axis without locking the character's yaw.
+function applyAxisServo(body, targetUp, referenceAngularVelocity, kp, kd, maxTorque) {
+  const localUp = new CANNON.Vec3(0, 1, 0);
+  const bodyUp = new CANNON.Vec3();
+  body.quaternion.vmult(localUp, bodyUp);
+  const axis = bodyUp.cross(targetUp);
+  // The cross product is zero for an exactly upside-down body; choose a safe recovery axis.
+  if (bodyUp.dot(targetUp) < -.96 && axis.lengthSquared() < .01) axis.set(1, 0, 0);
+  const relativeOmega = body.angularVelocity.vsub(referenceAngularVelocity);
+  const torque = new CANNON.Vec3(
+    axis.x * kp - relativeOmega.x * kd,
+    axis.y * kp - relativeOmega.y * kd,
+    axis.z * kp - relativeOmega.z * kd
+  );
+  const magnitude = torque.length();
+  if (magnitude > maxTorque) torque.scale(maxTorque / magnitude, torque);
+  body.applyTorque(torque);
+}
+
 function updateFighter(f, dt) {
-  if (!f.alive || f.remote) return; f.attack = Math.max(0, f.attack - dt); let c = { x: 0, z: 0, jump: false, hit: false, grab: false };
+  if (!f.alive || f.remote) return;
+  f.attack = Math.max(0, f.attack - dt);
+  f.knockdown = Math.max(0, (f.knockdown || 0) - dt);
+  let c = { x: 0, z: 0, jump: false, hit: false, grab: false };
   if (f.isPlayer) c = controlsFor(f, mode === 'local' && f.name === 'ИГРОК 2');
-  else { f.aiTimer -= dt; if (f.aiTimer <= 0) { f.aiTimer = .22 + Math.random() * .25; const targets = fighters.filter(o => o !== f && o.alive); if (targets.length) { const t = targets.reduce((a, b) => a.torso.position.distanceSquared(f.torso.position) < b.torso.position.distanceSquared(f.torso.position) ? a : b); const dx = t.torso.position.x - f.torso.position.x, dz = t.torso.position.z - f.torso.position.z, d = Math.hypot(dx, dz) || 1; c.x = dx / d; c.z = dz / d; c.hit = d < 1.55 && Math.random() > .18; c.grab = d < 1.2 && Math.random() > .65; c.jump = Math.random() < .025; } } }
-  if (c.x || c.z) { const len = Math.hypot(c.x, c.z) || 1; f.torso.applyForce(new CANNON.Vec3(c.x / len * 38, 0, c.z / len * 38), f.torso.position); f.walk += dt * 9; }
+  else {
+    f.aiTimer -= dt;
+    if (f.aiTimer <= 0) {
+      f.aiTimer = .12 + Math.random() * .12;
+      const targets = fighters.filter(o => o !== f && o.alive);
+      if (targets.length) {
+        const t = targets.reduce((a, b) => a.torso.position.distanceSquared(f.torso.position) < b.torso.position.distanceSquared(f.torso.position) ? a : b);
+        const dx = t.torso.position.x - f.torso.position.x, dz = t.torso.position.z - f.torso.position.z, d = Math.hypot(dx, dz) || 1;
+        c.x = dx / d; c.z = dz / d;
+        c.hit = d < 1.55 && Math.random() > .18;
+        c.grab = d < 1.2 && Math.random() > .65;
+        c.jump = Math.random() < .025;
+      }
+    }
+  }
+  if (c.x || c.z) {
+    const len = Math.hypot(c.x, c.z) || 1;
+    f.torso.applyForce(new CANNON.Vec3(c.x / len * 38, 0, c.z / len * 38), f.torso.position);
+    f.walk += dt * 9;
+  }
   if (c.jump && f.torso.position.y < 1.55) f.torso.applyImpulse(new CANNON.Vec3(0, 7.2, 0), f.torso.position);
-  if (c.hit) attack(f); tryGrab(f, c.grab);
-  // Upright PD-like damping: prevents the old uncontrolled pinwheel spin while retaining knockdowns.
-  for (const b of f.bodies) { b.angularVelocity.scale(b === f.torso ? .91 : .94, b.angularVelocity); }
-  const q = f.torso.quaternion; const up = new CANNON.Vec3(0, 1, 0); const currentUp = new CANNON.Vec3(0, 1, 0); q.vmult(currentUp, currentUp);
-  const axis = currentUp.cross(up); f.torso.applyTorque(new CANNON.Vec3(axis.x * 13 - f.torso.angularVelocity.x * 3.2, -f.torso.angularVelocity.y * 1.2, axis.z * 13 - f.torso.angularVelocity.z * 3.2));
+  if (c.hit) attack(f);
+  tryGrab(f, c.grab);
+
+  // When not stunned, keep pelvis/chest upright and gently align limbs with the torso.
+  // On a hit these motors sleep briefly, so punches can still knock the jelly character down.
+  if (f.knockdown <= 0) {
+    const worldUp = new CANNON.Vec3(0, 1, 0);
+    const torsoUp = new CANNON.Vec3();
+    f.torso.quaternion.vmult(worldUp, torsoUp);
+    const stillRecovering = torsoUp.y < .45;
+    applyAxisServo(f.torso, worldUp, new CANNON.Vec3(0, 0, 0), stillRecovering ? 190 : 125, stillRecovering ? 18 : 13, stillRecovering ? 190 : 130);
+    applyAxisServo(f.head, torsoUp, f.torso.angularVelocity, 22, 4, 38);
+    for (const body of f.arms) applyAxisServo(body, torsoUp, f.torso.angularVelocity, 25, 4, 42);
+    for (const body of f.forearms) applyAxisServo(body, torsoUp, f.torso.angularVelocity, 21, 3.5, 34);
+    for (const body of f.legs) applyAxisServo(body, torsoUp, f.torso.angularVelocity, 38, 5, 62);
+    for (const body of f.shins) applyAxisServo(body, torsoUp, f.torso.angularVelocity, 34, 4.5, 54);
+    for (const body of f.feet) applyAxisServo(body, torsoUp, f.torso.angularVelocity, 18, 3, 28);
+  }
+
   if (Math.abs(f.torso.position.x) > arenaHalfX + .6 || Math.abs(f.torso.position.z) > arenaHalfZ + .6 || f.torso.position.y < -3) destroyFighter(f);
 }
 function syncVisuals() {

@@ -50,3 +50,13 @@ No `.blend`, `.glb` or texture files were included in the uploaded project. Expo
 - Player 1: WASD, Space, E (grab), F (punch)
 - Player 2 local: Arrow keys, Numpad 0, Enter (grab), Right Shift (punch)
 - Esc: pause
+
+
+## Build 0.4 — upright characters
+
+- Fixed Cannon damping values. In cannon-es, `angularDamping` is the amount removed per step; values near `0.9` were suppressing almost all angular movement.
+- Added an upright PD servo for the torso and gentle alignment motors for head, arms, forearms, legs, shins and feet.
+- Connected body parts no longer collide directly with their own joint partner.
+- Hits disable the balance motors briefly, preserving knockdowns; the motors then recover the character to its feet.
+
+After downloading this build, replace the repository contents and let Vercel redeploy. Check that the Vercel deployment is based on the new commit, not a cached previous deployment.
